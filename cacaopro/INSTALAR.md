@@ -20,26 +20,52 @@ Abre el proyecto en https://script.google.com → **CacaoPro** y pega en este or
 
 En cada uno: selecciona todo (Ctrl+A), borra y pega. Guarda (Ctrl+S).
 
-## Después de pegar, tres pasos
+## Después de pegar, un solo paso
 
-1. **Ejecuta `instalar()` una vez** (menú de funciones arriba → `instalar` →
-   Ejecutar). Esto:
-   - agrega los ajustes nuevos a la pestaña *Config* sin tocar los valores
-     que Sebastián ya tenía;
-   - agrega cinco columnas a la pestaña *Compras* (`unidades`, `unidad`,
-     `precio_unidad`, `quintales_brutos`, `libras_descontadas`);
-   - cambia `{precio_baba}` por `{precio_balde}` en las plantillas guardadas.
-   Las compras viejas siguen leyéndose bien: la app las completa sola.
+**Implementar → Administrar implementaciones → el lápiz de la implementación
+que ya existe → Versión: Nueva → Implementar.** Si no haces esto, Sebastián
+sigue viendo la versión vieja.
 
-2. **Revisa Ajustes en la app** y pon los valores reales de Sebastián:
-   - `ganancia_exportador_usd_t` → 300
-   - `quintales_por_tonelada` → 22
-   - `ganancia_qq_baba` → 35 · `baldes_baba_qq` → 7
-   - `ganancia_qq_seco` → 15 · `baldes_seco_qq` → 4
-   - `lugar_tendal` → el sector real del tendal (de ahí se lee el clima)
+Tiene que ser el lápiz de la que ya existe, **no** el botón *Nueva
+implementación*: ese genera otra URL y le mata el acceso directo que tenga
+guardado.
 
-3. **Implementar → Administrar implementaciones → editar → Versión: Nueva**.
-   Si no haces esto, Sebastián sigue viendo la versión vieja.
+Ya no hace falta ejecutar `instalar()`: la app se pone al día sola la primera
+vez que alguien la abre después de la actualización. En esa primera carga
+`migrar_()` agrega los ajustes nuevos a *Config* sin tocar los valores que
+Sebastián ya tenía, agrega cinco columnas a *Compras* (`unidades`, `unidad`,
+`precio_unidad`, `quintales_brutos`, `libras_descontadas`) y cambia
+`{precio_baba}` por `{precio_balde}` en las plantillas guardadas. Después de
+eso no vuelve a hacer nada: queda marcada con el sello `VERSION_DATOS`. Las
+compras viejas siguen leyéndose bien.
+
+Revisa igual los Ajustes en la app, por si algún valor real de Sebastián
+difiere de los que quedan por defecto:
+
+- `ganancia_exportador_usd_t` → 300
+- `quintales_por_tonelada` → 22
+- `ganancia_qq_baba` → 35 · `baldes_baba_qq` → 7
+- `ganancia_qq_seco` → 15 · `baldes_seco_qq` → 4
+- `lugar_tendal` → el sector real del tendal (de ahí se lee el clima)
+
+## Subirlo sin pegar a mano (clasp)
+
+`.clasp.json` ya trae el id del proyecto. En una computadora con Node:
+
+```
+npm install -g @google/clasp
+clasp login                 # abre el navegador, hay que autorizar
+clasp push -f               # sube los cinco archivos
+clasp deployments           # lista las implementaciones; copia el id de la que usa Sebastián
+clasp deploy -i <id-de-esa-implementación> -d "dos precios y clima"
+```
+
+Antes de que `clasp push` funcione hay que activar la API de Apps Script una
+vez, en https://script.google.com/home/usersettings.
+
+Después de `clasp push`, revisa en el editor que quede **un solo** archivo de
+código: el proyecto real lo tiene como `Código.gs` y acá se llama `Codigo.gs`.
+Si quedaran los dos, borra el viejo; tener las funciones repetidas rompe la app.
 
 ## Qué cambió por dentro
 

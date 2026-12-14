@@ -70,7 +70,13 @@ var PLANTILLAS_DEFAULT = [
 
 /* ============================== ARRANQUE ============================== */
 
+/* Sello de la forma de la base de datos. Se cambia cuando una actualizacion
+   necesita columnas, ajustes o plantillas nuevas: la app se pone al dia sola la
+   primera vez que alguien la abre, sin tener que ejecutar instalar() a mano. */
+var VERSION_DATOS = '2026-12-14-dos-precios';
+
 function doGet() {
+  try { migrar_(); } catch (e) { log_('migracion', 'no se pudo poner al dia: ' + e); }
   return HtmlService.createTemplateFromFile('Index')
     .evaluate()
     .setTitle('CacaoPro')
@@ -99,6 +105,26 @@ function instalar() {
     ss = SpreadsheetApp.create('CacaoPro · Base de datos');
     props.setProperty('SS_ID', ss.getId());
   }
+
+  migrar_(ss, true);
+
+  crearDisparadores_();
+  log_('instalacion', 'Base de datos lista: ' + ss.getUrl());
+
+  var msg = 'LISTO. Base de datos creada:\n' + ss.getUrl();
+  Logger.log(msg);
+  return msg;
+}
+
+/**
+ * Pone la base de datos al dia: pestanas, encabezados, columnas nuevas, ajustes
+ * nuevos y plantillas. Es seguro ejecutarla mil veces: no pisa ningun valor que
+ * Sebastian ya haya puesto, solo agrega lo que falte.
+ */
+function migrar_(ss, forzar) {
+  var props = PropertiesService.getScriptProperties();
+  if (!forzar && props.getProperty('VERSION_DATOS') === VERSION_DATOS) return;
+  ss = ss || getSS_();
 
   Object.keys(COLUMNAS).forEach(function (nombre) {
     var hoja = ss.getSheetByName(nombre);
@@ -149,12 +175,8 @@ function instalar() {
     if (tocados) { rango.setValues(textos); log_('migracion', tocados + ' plantillas actualizadas a {precio_balde}'); }
   }
 
-  crearDisparadores_();
-  log_('instalacion', 'Base de datos lista: ' + ss.getUrl());
-
-  var msg = 'LISTO. Base de datos creada:\n' + ss.getUrl();
-  Logger.log(msg);
-  return msg;
+  props.setProperty('VERSION_DATOS', VERSION_DATOS);
+  log_('migracion', 'base de datos al dia: ' + VERSION_DATOS);
 }
 
 function crearDisparadores_() {
