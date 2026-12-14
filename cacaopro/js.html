@@ -1,0 +1,576 @@
+<script>
+/* ===================== ESTADO Y UTILIDADES ===================== */
+var E = { inicio:null, fichas:[], ops:null, plantillas:[], config:{}, serie:[], mercado:null,
+          precios:null, rango:30, filtro:'todos', tabOps:'compras', reporte:null,
+          clima:null, tendal:null, preciosAuto:null };
+
+function sv(fn){
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function(res, rej){
+    google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn].apply(null, args);
+  });
+}
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function n2(v){ var n=parseFloat(v); return isNaN(n)?0:n; }
+function d$(v, dec){
+  var k = dec===undefined?2:dec;
+  return '$'+n2(v).toLocaleString('es-EC',{minimumFractionDigits:k, maximumFractionDigits:k});
+}
+function num(v, dec){
+  var k = dec===undefined?1:dec;
+  return n2(v).toLocaleString('es-EC',{minimumFractionDigits:k, maximumFractionDigits:k});
+}
+function iniciales(s){
+  return String(s||'?').trim().split(/\s+/).slice(0,2).map(function(p){return p.charAt(0);}).join('').toUpperCase();
+}
+function fechaLarga(iso){
+  try{ return new Date(iso+'T12:00:00').toLocaleDateString('es-EC',{weekday:'long', day:'numeric', month:'long'}); }
+  catch(e){ return iso; }
+}
+function cache(k, v){
+  try{
+    if(v===undefined){ var s=localStorage.getItem('cacaopro_'+k); return s?JSON.parse(s):null; }
+    localStorage.setItem('cacaopro_'+k, JSON.stringify(v));
+  }catch(e){}
+  return null;
+}
+var tToast;
+function toast(msg, esError){
+  var t=$('toast'); t.textContent=msg; t.className='toast visible'+(esError?' error':'');
+  clearTimeout(tToast); tToast=setTimeout(function(){ t.className='toast'; }, 3400);
+}
+function pad2(n){ return (n<10?'0':'')+n; }
+function isoDe(d){ return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate()); }
+function hoyISO(){ return isoDe(new Date()); }
+function masDias(dias){ return isoDe(new Date(Date.now()+dias*86400000)); }
+function kpi(k, v, clase){
+  return '<div class="kpi"><div class="k">'+esc(k)+'</div><div class="v '+(clase||'')+'">'+v+'</div></div>';
+}
+
+/* ===================== NAVEGACION ===================== */
+function irA(id){
+  var vistas = document.querySelectorAll('.vista');
+  for(var i=0;i<vistas.length;i++) vistas[i].classList.toggle('activa', vistas[i].id===id);
+  var tabs = document.querySelectorAll('.tabbar button');
+  for(var j=0;j<tabs.length;j++) tabs[j].classList.toggle('activo', tabs[j].getAttribute('data-v')===id);
+  window.scrollTo(0,0);
+  if(id==='v-clientes' && !E.fichas.length) cargarCRM();
+  if(id==='v-acopio' && !E.ops) cargarOperaciones();
+  if(id==='v-agenda') cargarRecordatorios();
+  if(id==='v-mas' && !E.reporte) cargarReporte();
+  if(id==='v-mercado') dibujarMercado();
+}
+function abrirHoja(titulo, html){
+  $('hoja-titulo').textContent=titulo;
+  $('hoja-cuerpo').innerHTML=html;
+  $('hoja').classList.add('abierta');
+  $('hoja-fondo').classList.add('abierta');
+}
+function cerrarHoja(){
+  $('hoja').classList.remove('abierta');
+  $('hoja-fondo').classList.remove('abierta');
+}
+
+/* ===================== ARRANQUE ===================== */
+function arrancar(){
+  var guardado = cache('inicio');
+  if(guardado){ E.inicio=guardado; aplicarInicio(guardado, true); }
+  sv('api_inicio').then(function(r){
+    if(r.error){ toast(r.error, true); $('splash').classList.add('fuera'); return; }
+    cache('inicio', r); E.inicio=r; aplicarInicio(r, false);
+  }).catch(function(e){
+    toast('No pude conectar con la base de datos. '+(e && e.message ? e.message : ''), true);
+    $('splash').classList.add('fuera');
+  });
+  sv('api_urlBase').then(function(r){ if(r.url) $('link-sheet').href=r.url; }).catch(function(){});
+  cargarClima();
+}
+
+function aplicarInicio(r, esCache){
+  E.config=r.config||{}; E.mercado=r.mercado; E.precios=r.precios; E.serie=r.serie||[];
+  if(r.precios && r.precios.origen!=='manual'){
+    E.preciosAuto = { ice_usd_t:r.precios.ice_usd_t, fecha_bolsa:r.precios.fecha_bolsa };
+  }
+  E.plantillas=r.plantillas||[];
+  $('top-fecha').textContent = fechaLarga(r.fecha) + (esCache?' · guardado':'');
+  pintarPrecioDia(r);
+  pintarInventarioMini(r.inventario);
+  pintarKpisMes(r.reporte);
+  pintarAgendaInicio(r.agenda||[]);
+  pintarNoticias(r.noticias||[], r.clima_noticias);
+  pintarConfig();
+  sparkline($('spark-ice'), (r.serie||[]).slice(-30).map(function(p){return p.cierre;}));
+  $('splash').classList.add('fuera');
+}
+
+/* ===================== INICIO ===================== */
+function pintarPrecioDia(r){
+  var p=r.precios, m=r.mercado;
+  var ba=p.baba||{}, se=p.seco||{};
+  $('precio-max').textContent = num(ba.precio_balde, 2);
+  $('precio-ref').textContent = d$(p.precio_ref_qq);
+  $('pc-baba').innerHTML = '<div class="t">Baba &middot; '+num(ba.baldes_qq,0)+' baldes = 1 qq</div>'+
+    '<div class="v">'+d$(ba.precio_balde)+' <small>el balde</small></div>'+
+    '<div class="s">'+d$(ba.max_qq)+' el quintal<br>ganas '+d$(ba.ganancia_qq,0)+'</div>';
+  $('pc-seco').innerHTML = '<div class="t">Seco &middot; '+num(se.baldes_qq,0)+' baldes = 1 qq</div>'+
+    '<div class="v">'+d$(se.max_qq)+' <small>el quintal</small></div>'+
+    '<div class="s">'+d$(se.precio_balde)+' el balde<br>ganas '+d$(se.ganancia_qq,0)+'</div>';
+  $('cadena-precio').innerHTML =
+    'Bolsa '+d$(p.ice_usd_t,0)+'/t ('+esc(p.contrato||'')+') &minus; '+d$(p.ganancia_exportador_usd_t,0)+
+    ' del exportador = '+d$(p.neto_usd_t,0)+' &divide; '+num(p.quintales_por_tonelada,0)+
+    ' quintales = <b>'+d$(p.precio_ref_qq)+'</b> que te pagan por quintal.<br>'+
+    'En baba le quitas tus '+d$(ba.ganancia_qq,0)+' &rarr; '+d$(ba.max_qq)+' el quintal &divide; '+
+    num(ba.baldes_qq,0)+' baldes = <b>'+d$(ba.precio_balde)+'</b> el balde.<br>'+
+    'En seco le quitas tus '+d$(se.ganancia_qq,0)+' &rarr; <b>'+d$(se.max_qq)+'</b> el quintal &divide; '+
+    num(se.baldes_qq,0)+' baldes = '+d$(se.precio_balde)+' el balde.';
+  pintarFrescura(p, m);
+  var pc=$('pie-contrato');
+  if(pc) pc.textContent = p.contrato || (E.config && E.config.contrato_bolsa) || '—';
+  var clase='senal';
+  if(m.senal.indexOf('COMPRAR FUERTE')>-1 || m.senal==='COMPRAR') clase+=' comprar';
+  else if(m.senal.indexOf('VENDER')>-1) clase+=' vender';
+  else clase+=' cautela';
+  $('senal-box').className=clase;
+  $('senal-texto').textContent = m.senal;
+  $('senal-motivo').textContent = m.motivo;
+
+  $('ice-precio').textContent = d$(m.ultimo, 0);
+  var v=$('ice-var');
+  v.textContent = (m.var_pct>=0?'+':'')+num(m.var_pct,2)+'% · '+m.tendencia;
+  v.className = 'delta '+(m.var_pct>0.05?'sube':(m.var_pct<-0.05?'baja':'neutro'));
+}
+
+/* ---------- de que dia es el precio de bolsa, y como corregirlo a mano ---------- */
+/* El cierre de hoy no existe hasta la tarde: antes de las 14h el ultimo valido es el del dia habil anterior. */
+function cierreEsperado(){
+  var d=new Date();
+  if(d.getHours()<14) d.setDate(d.getDate()-1);
+  while(d.getDay()===0 || d.getDay()===6) d.setDate(d.getDate()-1);
+  return isoDe(d);
+}
+function fechaCorta(iso){
+  try{
+    var d=new Date(iso+'T12:00:00');
+    if(isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('es-EC',{weekday:'long'})+' '+pad2(d.getDate())+'/'+pad2(d.getMonth()+1);
+  }catch(e){ return iso; }
+}
+function pintarFrescura(p, m){
+  var b=$('bolsa-fecha'), t=$('bolsa-fecha-txt');
+  if(!b || !t) return;
+  var fecha = (p && p.fecha_bolsa) || (m && m.fecha_dato) || '';
+  if(!fecha){
+    b.className='bolsa-fecha vieja';
+    t.innerHTML='&#9888; No sé de qué día es este precio, revísalo';
+    return;
+  }
+  var vieja  = fecha < cierreEsperado();
+  var manual = p && p.origen==='manual';
+  b.className = 'bolsa-fecha'+(vieja?' vieja':(manual?' mano':''));
+  t.innerHTML = vieja
+    ? '&#9888; Bolsa del '+esc(fechaCorta(fecha))+' &middot; desactualizado, revísalo'
+    : 'Bolsa del '+esc(fechaCorta(fecha))+' &middot; '+(manual?'puesto a mano':'automático');
+}
+
+function abrirPrecioManual(){
+  var p=E.precios||{};
+  abrirHoja('Precio de la bolsa',
+    '<p class="nota">La app busca sola el cierre de ICE Nueva York después de que cierra el mercado. Si no se actualizó, o lo ves distinto en tu pantalla de la bolsa, escríbelo aquí y se recalcula todo.</p>'+
+    '<label style="margin-top:12px">Cierre de la bolsa &middot; USD por tonelada'+
+    '<input id="pb-ice" type="number" step="1" inputmode="decimal" value="'+esc(n2(p.ice_usd_t))+'" oninput="vistaPreviaPrecio()"></label>'+
+    '<label>De qué día es ese cierre<input id="pb-fecha" type="date" value="'+esc(p.fecha_bolsa||cierreEsperado())+'"></label>'+
+    '<div class="prev-precio" id="pb-prev"></div>'+
+    '<button class="btn-primario" style="margin-top:14px" onclick="guardarPrecioManual()">Usar este precio</button>'+
+    (p.origen==='manual'
+      ? '<button class="btn-mini" style="width:100%;margin-top:8px" onclick="volverAutomatico()">Volver al automático</button>'
+      : ''));
+  vistaPreviaPrecio();
+}
+function vistaPreviaPrecio(){
+  var c=$('pb-prev'); if(!c) return;
+  var p=E.precios||{}, ice=n2($('pb-ice').value);
+  if(ice<=0){ c.innerHTML='Escribe el cierre de la bolsa para ver cuánto podrías pagar.'; return; }
+  var r=calcularPrecios(ice, p.ganancia_exportador_usd_t, p.quintales_por_tonelada, cfgDePrecios(p));
+  c.innerHTML='Con ese cierre pagas hasta <b>'+d$(r.baba.precio_balde)+'</b> el balde de baba '+
+    'y <b>'+d$(r.seco.max_qq)+'</b> el quintal seco.';
+}
+function aplicarIce(ice, fecha, origen){
+  var p=E.precios; if(!p) return;
+  var r=calcularPrecios(ice, p.ganancia_exportador_usd_t, p.quintales_por_tonelada, cfgDePrecios(p));
+  p.ice_usd_t=ice; p.neto_usd_t=r.neto_t; p.precio_ref_qq=r.ref_qq;
+  p.baba=r.baba; p.seco=r.seco;
+  p.fecha_bolsa=fecha; p.origen=origen;
+  var ant=n2(E.mercado && E.mercado.anterior);
+  if(E.mercado){
+    E.mercado.ultimo=ice; E.mercado.fecha_dato=fecha;
+    if(ant) E.mercado.var_pct=Math.round((ice-ant)/ant*10000)/100;
+  }
+  pintarPrecioDia({precios:p, mercado:E.mercado});
+  if(E.inicio){
+    E.inicio.precios=p; E.inicio.mercado=E.mercado;
+    cache('inicio', E.inicio);
+    pintarInventarioMini(E.inicio.inventario);
+  }
+  sv('api_guardarPrecioManual', ice, fecha, origen).catch(function(){});
+}
+function guardarPrecioManual(){
+  var ice=n2($('pb-ice').value);
+  if(ice<=0){ toast('Escribe el cierre de la bolsa', true); return; }
+  aplicarIce(ice, $('pb-fecha').value||hoyISO(), 'manual');
+  cerrarHoja();
+  toast('Precio puesto a mano');
+}
+function volverAutomatico(){
+  var a=E.preciosAuto;
+  if(!a || !a.ice_usd_t){ toast('Todavía no hay un precio automático', true); return; }
+  aplicarIce(n2(a.ice_usd_t), a.fecha_bolsa||'', 'automatico');
+  cerrarHoja();
+  toast('De vuelta al precio automático');
+}
+
+function pintarInventarioMini(inv){
+  if(!inv) return;
+  $('inv-stock').textContent = num(inv.stock_qq,1)+' qq';
+  var valorHoy = E.precios ? inv.stock_qq*E.precios.precio_ref_qq : inv.valor_inventario;
+  $('inv-valor').textContent = 'Vale hoy '+d$(valorHoy,0);
+  $('inv-costo').textContent = 'Costo medio '+d$(inv.costo_promedio_qq)+'/qq';
+}
+
+function pintarKpisMes(r){
+  if(!r) return;
+  $('kpis-mes').innerHTML =
+    kpi('Compras del mes', d$(r.compras_usd,0)) +
+    kpi('Ventas del mes', d$(r.ventas_usd,0)) +
+    kpi('Utilidad', d$(r.utilidad,0), r.utilidad>=0?'sube':'baja') +
+    kpi('Margen', num(r.margen_pct,1)+'%', 'oro') +
+    kpi('Quintales comprados', num(r.compras_qq,1)) +
+    kpi('Precio compra medio', d$(r.precio_compra_prom));
+}
+
+function pintarAgendaInicio(agenda){
+  $('agenda-conteo').textContent = agenda.length;
+  $('agenda-inicio').innerHTML = agenda.length
+    ? agenda.slice(0,4).map(itemAgendaHTML).join('')
+    : '<div class="vacio">Nada pendiente hoy. Buen momento para buscar agricultores nuevos.</div>';
+}
+
+function itemAgendaHTML(a){
+  var cls = a.origen==='fuga' ? 'riesgo' : (a.origen==='saldo' ? 'oro' : '');
+  var tag = a.origen==='fuga' ? '<span class="tag rojo">Riesgo</span>'
+          : a.origen==='saldo' ? '<span class="tag oro">Saldo</span>'
+          : a.origen==='recordatorio' ? '<span class="tag azul">Recordatorio</span>'
+          : a.origen==='nuevo' ? '<span class="tag azul">Nuevo</span>'
+          : '<span class="tag verde">Ciclo</span>';
+  var boton = a.telefono ? '<button class="wa" onclick="abrirWhatsapp(\''+esc(a.contacto_id)+'\')">&#9742;</button>' : '';
+  return '<div class="item">'+
+    '<div class="av '+cls+'">'+esc(iniciales(a.nombre))+'</div>'+
+    '<div class="cuerpo"><div class="t">'+esc(a.nombre||'Sin nombre')+' '+tag+'</div>'+
+    '<div class="d">'+esc(a.motivo)+'</div>'+
+    '<div class="d">'+esc(a.detalle||'')+'</div></div>'+ boton +
+  '</div>';
+}
+
+function pintarNoticias(noticias, clima){
+  if(clima){
+    var p=$('clima-pill');
+    p.textContent = clima.resumen;
+    p.className = 'pill '+(clima.score>1?'alcista':(clima.score<-1?'bajista':''));
+  }
+  var vacio = '<div class="vacio">Sin noticias nuevas del mercado.</div>';
+  $('noticias-inicio').innerHTML = noticias.length ? noticias.slice(0,5).map(noticiaHTML).join('') : vacio;
+  $('noticias-full').innerHTML = noticias.length ? noticias.map(noticiaHTML).join('') : vacio;
+}
+
+function noticiaHTML(n){
+  var tag = n.impacto==='alcista' ? '<span class="tag verde">Sube</span>'
+          : n.impacto==='bajista' ? '<span class="tag rojo">Baja</span>'
+          : '<span class="tag">Neutro</span>';
+  var enlace = n.url ? ' · <a href="'+esc(n.url)+'" target="_blank">abrir</a>' : '';
+  return '<div class="item"><div class="cuerpo">'+
+    '<div class="t" style="font-size:13.5px;line-height:1.35">'+esc(n.titulo)+'</div>'+
+    '<div class="d">'+tag+' &nbsp;'+esc(n.fuente)+' · '+esc(n.fecha)+enlace+'</div></div></div>';
+}
+
+/* ===================== CLIMA Y SECADO EN TENDAL ===================== */
+/* Indice de secado de 0 a 100 para cacao tendido al sol: pesa horas de sol,
+   humedad, calor y viento, y castiga la lluvia esperada. No aplica a secadora. */
+function indiceSecado(d){
+  if(!d) return 0;
+  var sol  = Math.min(1, n2(d.horas_sol)/8);
+  var hum  = Math.min(1, Math.max(0, (n2(d.humedad_media)-55)/40));
+  var temp = Math.min(1, Math.max(0, (n2(d.temp_max)-22)/10));
+  var vie  = Math.min(1, n2(d.viento)/18);
+  var base = 0.40*sol + 0.25*(1-hum) + 0.20*temp + 0.15*vie;
+  var castigo = Math.min(0.95, n2(d.lluvia_prob)/100*0.55 + Math.min(1, n2(d.lluvia_mm)/20)*0.45);
+  return Math.round(Math.max(0, base*(1-castigo))*100);
+}
+function estadoSecado(i){
+  if(i>=70) return { txt:'Excelente para tender',   corto:'Excelente',  col:'var(--verde)' };
+  if(i>=50) return { txt:'Bueno para tender',       corto:'Bueno',      col:'var(--verde)' };
+  if(i>=30) return { txt:'Regular, voltea seguido', corto:'Regular',    col:'var(--oro)' };
+  return      { txt:'No tiendas',                   corto:'No tiendas', col:'var(--rojo)' };
+}
+function qqTendal(){
+  if(E.tendal!==null && E.tendal!==undefined) return n2(E.tendal);
+  var g=cache('tendal');
+  E.tendal = (g===null || g===undefined) ? n2(E.clima && E.clima.tendal_qq) : n2(g);
+  return E.tendal;
+}
+function ponerTendal(v){ E.tendal=n2(v); cache('tendal', E.tendal); pintarClima(); }
+function horasHastaLluvia(c){
+  var umbral = n2(E.config.alerta_lluvia_prob)||60, h=c.horas||[];
+  for(var i=0;i<h.length;i++) if(n2(h[i].lluvia_prob)>=umbral) return i;
+  return -1;
+}
+function enCuanto(h){ return h===0 ? 'dentro de esta hora' : (h===1 ? 'en una hora' : 'en unas '+h+' horas'); }
+
+function calcularAlertaClima(c){
+  var qq=qqTendal(), aviso=n2(E.config.alerta_lluvia_horas)||3;
+  var cuando=horasHastaLluvia(c), horas=c.horas||[];
+  var idx=indiceSecado((c.dias||[])[0]);
+  if(qq>0 && cuando>=0 && cuando<=aviso) return { tipo:'recoger', ic:'&#9888;', accion:true,
+    tt:'Recoge el cacao del tendal',
+    dd:'Llueve '+enCuanto(cuando)+' ('+num(horas[cuando].lluvia_prob,0)+'% de probabilidad) y tienes '+num(qq,1)+' qq tendidos.' };
+  if(qq>0 && cuando>=0) return { tipo:'esperar', ic:'&#9201;',
+    tt:'Aprovecha antes de la lluvia',
+    dd:'El agua entra '+enCuanto(cuando)+'. Voltea el grano ahora y ten listos los plásticos.' };
+  if(qq>0 && idx>=50) return { tipo:'tender', ic:'&#9728;',
+    tt:'Buen secado hoy',
+    dd:'Sin lluvia a la vista para tus '+num(qq,1)+' qq. Voltea cada dos horas para que seque parejo.' };
+  if(qq>0) return { tipo:'esperar', ic:'&#9729;',
+    tt:'El secado va lento',
+    dd:'Poco sol y humedad alta. No amontones el grano y recógelo antes de que caiga el sereno.' };
+  if(idx>=60) return { tipo:'tender', ic:'&#9728;',
+    tt:'Buen día para tender',
+    dd:'Índice de secado '+idx+' de 100. Si tienes grano en baba, hoy conviene tenderlo.' };
+  return { tipo:'ninguna', ic:'&#9729;',
+    tt:'No tienes cacao al sol',
+    dd:'Cuando tiendas, anótalo aquí abajo y te aviso si se viene el agua.' };
+}
+
+function cargarClima(){
+  var g=cache('clima');
+  if(g){ E.clima=g; pintarClima(); }
+  sv('api_clima').then(function(r){
+    if(!r || !r.ok) return;
+    E.clima=r; cache('clima', r); pintarClima();
+    if(calcularAlertaClima(r).tipo==='recoger')
+      setTimeout(function(){ toast('Se viene lluvia: recoge el cacao del tendal'); }, 1500);
+  }).catch(function(){});
+}
+
+function pintarClima(){
+  var c=E.clima;
+  if(!c || !c.ok){ $('card-clima').style.display='none'; return; }
+  $('card-clima').style.display='';
+  $('clima-lugar').textContent = c.lugar || '';
+
+  var a=calcularAlertaClima(c), qq=qqTendal();
+  $('clima-alerta').innerHTML =
+    '<div class="alerta-clima '+a.tipo+'"><div class="ic">'+a.ic+'</div><div style="flex:1;min-width:0">'+
+      '<div class="tt">'+esc(a.tt)+'</div><div class="dd">'+esc(a.dd)+'</div>'+
+      (a.accion ? '<button class="btn-mini" style="margin-top:9px" onclick="ponerTendal(0)">Ya lo recogí</button>' : '')+
+    '</div></div>';
+
+  var n=c.ahora||{};
+  $('clima-ahora').innerHTML =
+    '<div><span class="mini">Ahora</span><div class="v">'+num(n.temp,0)+'°</div></div>'+
+    '<div><span class="mini">Humedad</span><div class="v">'+num(n.humedad,0)+'%</div></div>'+
+    '<div><span class="mini">Viento</span><div class="v">'+num(n.viento,0)+'</div></div>'+
+    '<div><span class="mini">Nubes</span><div class="v">'+num(n.nubosidad,0)+'%</div></div>';
+
+  var hoy=(c.dias||[])[0]||{}, idx=indiceSecado(hoy), est=estadoSecado(idx);
+  $('secado-hoy').innerHTML =
+    '<div class="secado-fila"><span>Índice de secado de hoy</span><b style="color:'+est.col+'">'+idx+'/100</b></div>'+
+    '<div class="secado-pista"><span style="width:'+Math.max(3,idx)+'%;background:'+est.col+'"></span></div>'+
+    '<div class="secado-fila"><span style="color:'+est.col+';font-weight:650">'+esc(est.txt)+'</span>'+
+    '<span style="color:var(--tenue)">'+num(hoy.horas_sol,0)+' h de sol · '+num(hoy.lluvia_mm,1)+' mm de lluvia</span></div>';
+
+  $('clima-horas').innerHTML = (c.horas||[]).slice(0,10).map(function(h){
+    return '<div class="hora'+(n2(h.lluvia_prob)>=50?' mojada':'')+'">'+
+      '<div class="h">'+esc(h.hora)+'</div><div class="p">'+num(h.lluvia_prob,0)+'%</div>'+
+      '<div class="mm">'+(n2(h.lluvia_mm)>0 ? num(h.lluvia_mm,1)+' mm' : '')+'</div></div>';
+  }).join('');
+
+  $('clima-dias').innerHTML = (c.dias||[]).map(function(d){
+    var i=indiceSecado(d), e=estadoSecado(i);
+    return '<div class="dia"><span class="n">'+esc(d.dia)+'</span>'+
+      '<span class="pista"><span style="width:'+Math.max(3,i)+'%;background:'+e.col+'"></span></span>'+
+      '<span class="e" style="color:'+e.col+'">'+esc(e.corto)+'</span></div>';
+  }).join('');
+
+  $('tendal-fila').innerHTML =
+    '<div class="t">En el tendal: <b>'+num(qq,1)+' qq</b>'+
+    '<div style="font-size:11px;color:var(--tenue);margin-top:2px">'+
+    (qq>0 ? 'Te aviso si entra lluvia' : 'Anótalo y te aviso si entra lluvia')+'</div></div>'+
+    '<button class="btn-mini" onclick="abrirTendal()">Cambiar</button>';
+}
+
+function abrirTendal(){
+  abrirHoja('Cacao en el tendal',
+    '<p class="nota">Anota cuántos quintales tienes secando al sol. Con eso la app sabe si debe avisarte cuando se venga el agua.</p>'+
+    '<label style="margin-top:12px">Quintales en el tendal<input id="td-qq" type="number" step="0.5" inputmode="decimal" value="'+esc(qqTendal())+'"></label>'+
+    '<button class="btn-primario" onclick="guardarTendal()">Guardar</button>'+
+    '<button class="btn-mini" style="width:100%;margin-top:8px" onclick="vaciarTendal()">Vaciar el tendal</button>');
+}
+function guardarTendal(){ ponerTendal($('td-qq').value); cerrarHoja(); toast('Tendal actualizado'); }
+function vaciarTendal(){ ponerTendal(0); cerrarHoja(); toast('Tendal vacío'); }
+
+/* ===================== GRAFICOS SVG ===================== */
+function sparkline(cont, datos){
+  if(!cont || !datos || datos.length<2) return;
+  var w=300, h=34, min=Math.min.apply(null,datos), max=Math.max.apply(null,datos);
+  var r=(max-min)||1, pts=[];
+  for(var i=0;i<datos.length;i++){
+    pts.push((i/(datos.length-1)*w).toFixed(1)+','+(h-2-((datos[i]-min)/r)*(h-5)).toFixed(1));
+  }
+  var color = datos[datos.length-1]>=datos[0] ? '#4fbd88' : '#e4655e';
+  cont.innerHTML='<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none">'+
+    '<polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="2" stroke-linejoin="round"/></svg>';
+}
+
+function dibujarMercado(){
+  if(!E.mercado) return;
+  pintarTecnico(E.mercado);
+  dibujarGrafico();
+  if(!$('sim-ice').value) prepararSimulador();
+}
+
+function dibujarGrafico(){
+  var serie=E.serie||[];
+  if(serie.length<5){ $('grafico').innerHTML='<div class="vacio">Sin datos de la bolsa.</div>'; return; }
+  var datos = serie.slice(-E.rango);
+  var cierres = datos.map(function(p){return p.cierre;});
+  var w=340, h=190, pad=6, padB=18;
+  var pred = E.mercado && E.mercado.prediccion ? E.mercado.prediccion : null;
+  var todos = cierres.slice();
+  if(pred) todos = todos.concat([pred.d7.central, pred.d30.central, pred.d30.min, pred.d30.max]);
+  var min=Math.min.apply(null,todos), max=Math.max.apply(null,todos);
+  var rr=(max-min)||1; min-=rr*0.06; max+=rr*0.06; rr=max-min;
+  var nTot = datos.length + (pred?21:0);
+  function X(i){ return (i/(nTot-1))*(w-pad); }
+  function Y(v){ return pad + (1-((v-min)/rr))*(h-pad-padB); }
+
+  var linea='';
+  for(var i=0;i<cierres.length;i++) linea += (i===0?'M':'L')+X(i).toFixed(1)+' '+Y(cierres[i]).toFixed(1)+' ';
+  var area = linea+'L'+X(cierres.length-1).toFixed(1)+' '+(h-padB)+' L0 '+(h-padB)+' Z';
+
+  var lsma='', abierto=false;
+  for(var k=19;k<cierres.length;k++){
+    var s=0; for(var j=k-19;j<=k;j++) s+=cierres[j];
+    lsma += (abierto?'L':'M')+X(k).toFixed(1)+' '+Y(s/20).toFixed(1)+' '; abierto=true;
+  }
+
+  var lpred='', banda='';
+  if(pred){
+    var i0=cierres.length-1, u=cierres[i0], p1=pred.d7, p2=pred.d30;
+    lpred='M'+X(i0).toFixed(1)+' '+Y(u).toFixed(1)+' L'+X(i0+5).toFixed(1)+' '+Y(p1.central).toFixed(1)+
+          ' L'+X(i0+21).toFixed(1)+' '+Y(p2.central).toFixed(1);
+    banda='M'+X(i0).toFixed(1)+' '+Y(u).toFixed(1)+
+          ' L'+X(i0+5).toFixed(1)+' '+Y(p1.max).toFixed(1)+' L'+X(i0+21).toFixed(1)+' '+Y(p2.max).toFixed(1)+
+          ' L'+X(i0+21).toFixed(1)+' '+Y(p2.min).toFixed(1)+' L'+X(i0+5).toFixed(1)+' '+Y(p1.min).toFixed(1)+' Z';
+  }
+
+  var marcas=[0, Math.floor(datos.length/2), datos.length-1], etiquetas='';
+  for(var q=0;q<marcas.length;q++){
+    etiquetas += '<text x="'+X(marcas[q]).toFixed(1)+'" y="'+(h-4)+'" fill="#8b7256" font-size="9" text-anchor="'+
+      (q===0?'start':'middle')+'">'+esc(datos[marcas[q]].fecha.slice(5))+'</text>';
+  }
+
+  $('grafico').innerHTML='<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none">'+
+    '<defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">'+
+    '<stop offset="0%" stop-color="#e3a830" stop-opacity=".28"/>'+
+    '<stop offset="100%" stop-color="#e3a830" stop-opacity="0"/></linearGradient></defs>'+
+    '<path d="'+area+'" fill="url(#g1)"/>'+
+    (banda?'<path d="'+banda+'" fill="#4fbd88" opacity=".13"/>':'')+
+    (lsma?'<path d="'+lsma+'" fill="none" stroke="#6fa8d6" stroke-width="1.3" opacity=".85"/>':'')+
+    '<path d="'+linea+'" fill="none" stroke="#e3a830" stroke-width="2" stroke-linejoin="round"/>'+
+    (lpred?'<path d="'+lpred+'" fill="none" stroke="#4fbd88" stroke-width="1.8" stroke-dasharray="4 3"/>':'')+
+    '<text x="2" y="12" fill="#b89c7e" font-size="10">'+d$(max,0)+'</text>'+
+    '<text x="2" y="'+(h-padB-2)+'" fill="#b89c7e" font-size="10">'+d$(min,0)+'</text>'+
+    etiquetas+'</svg>';
+}
+
+function pintarTecnico(m){
+  $('kpis-tecnico').innerHTML =
+    kpi('Cierre', d$(m.ultimo,0), 'oro') +
+    kpi('Variación', (m.var_pct>=0?'+':'')+num(m.var_pct,2)+'%', m.var_pct>=0?'sube':'baja') +
+    kpi('Tendencia', m.tendencia) +
+    kpi('RSI 14', m.rsi==null?'—':m.rsi, m.rsi>70?'baja':(m.rsi<30?'sube':'')) +
+    kpi('Media 20 días', m.sma20?d$(m.sma20,0):'—') +
+    kpi('Volatilidad', num(m.volatilidad_pct,1)+'%');
+  $('marca-rango').style.left = Math.max(0,Math.min(98, m.posicion_rango))+'%';
+  $('rango-min').textContent = d$(m.min60,0);
+  $('rango-max').textContent = d$(m.max60,0);
+
+  if(m.prediccion){
+    var p=m.prediccion, filas=[['En 1 semana',p.d7],['En 1 mes',p.d30]];
+    $('prediccion').innerHTML = filas.map(function(x){
+      var o=x[1];
+      return '<div class="pred"><div class="h">'+x[0]+'</div><div class="c">'+d$(o.central,0)+'</div>'+
+        '<div class="r">'+(o.cambio_pct>=0?'+':'')+num(o.cambio_pct,1)+'% · entre '+d$(o.min,0)+' y '+d$(o.max,0)+'</div></div>';
+    }).join('');
+  } else {
+    $('prediccion').innerHTML='<div class="vacio">Faltan datos para proyectar.</div>';
+  }
+}
+
+function cargarNoticias(){
+  toast('Buscando noticias…');
+  sv('api_noticias').then(function(r){
+    pintarNoticias(r.noticias, r.clima);
+    toast('Noticias actualizadas');
+  }).catch(function(){ toast('No pude leer las noticias', true); });
+}
+
+/* ===================== SIMULADOR ===================== */
+function prepararSimulador(){
+  var c=E.config||{};
+  $('sim-ice').value = E.mercado ? Math.round(E.mercado.ultimo) : 5151;
+  $('sim-dif').value = n2(c.ganancia_exportador_usd_t)||300;
+  $('sim-qt').value  = n2(c.quintales_por_tonelada)||22;
+  $('sim-gan').value   = n2(c.ganancia_qq_baba)||35;
+  $('sim-bal').value   = n2(c.baldes_baba_qq)||7;
+  $('sim-gan-s').value = n2(c.ganancia_qq_seco)||15;
+  $('sim-bal-s').value = n2(c.baldes_seco_qq)||4;
+  ['sim-ice','sim-dif','sim-qt','sim-gan','sim-bal','sim-gan-s','sim-bal-s']
+    .forEach(function(id){ $(id).oninput=simular; });
+  simular();
+}
+/* La cadena de Sebastian: bolsa menos la ganancia del exportador, dividido para
+   los quintales que entran en una tonelada, menos su ganancia, y dividido para
+   los baldes que ocupa un quintal. */
+function calcularPrecios(ice, ganExp, qt, cfg){
+  cfg = cfg || {};
+  qt = n2(qt) || 22;
+  var neto = n2(ice) - n2(ganExp);
+  var ref  = neto / qt;
+  function lado(gan, baldes){
+    baldes = n2(baldes) || 1;
+    var max = ref - n2(gan);
+    return { ganancia_qq:n2(gan), max_qq:max, baldes_qq:baldes, precio_balde:max/baldes };
+  }
+  return { neto_t:neto, ref_qq:ref,
+           baba: lado(cfg.ganancia_qq_baba, n2(cfg.baldes_baba_qq)||7),
+           seco: lado(cfg.ganancia_qq_seco, n2(cfg.baldes_seco_qq)||4) };
+}
+/* Saca de un objeto de precios los cuatro ajustes que necesita calcularPrecios. */
+function cfgDePrecios(p){
+  p = p || {};
+  var ba = p.baba||{}, se = p.seco||{};
+  return { ganancia_qq_baba:ba.ganancia_qq, baldes_baba_qq:ba.baldes_qq,
+           ganancia_qq_seco:se.ganancia_qq, baldes_seco_qq:se.baldes_qq };
+}
+function simular(){
+  var r = calcularPrecios(n2($('sim-ice').value), n2($('sim-dif').value), n2($('sim-qt').value), {
+    ganancia_qq_baba: n2($('sim-gan').value),   baldes_baba_qq: n2($('sim-bal').value),
+    ganancia_qq_seco: n2($('sim-gan-s').value), baldes_seco_qq: n2($('sim-bal-s').value)
+  });
+  $('sim-out').innerHTML =
+    'El exportador te paga <b>'+d$(r.ref_qq)+'</b> el quintal.'+
+    '<br>En baba pagas hasta <b>'+d$(r.baba.max_qq)+'</b> el quintal, o '+d$(r.baba.precio_balde)+' el balde.'+
+    '<br>En seco pagas hasta <b>'+d$(r.seco.max_qq)+'</b> el quintal, o '+d$(r.seco.precio_balde)+' el balde.';
+}
+</script>

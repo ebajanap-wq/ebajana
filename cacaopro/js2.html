@@ -1,0 +1,634 @@
+<script>
+/* ===================== CRM / CLIENTES ===================== */
+function cargarCRM(){
+  var g=cache('fichas');
+  if(g && g.length){ E.fichas=g; pintarFichas(); }
+  sv('api_crm').then(function(r){
+    E.fichas=r.fichas||[]; cache('fichas', E.fichas); pintarFichas(); refrescarSelectorContactos();
+    if(r.agenda) pintarAgendaLista(r.agenda);
+  }).catch(function(){ toast('No pude cargar los clientes', true); });
+}
+
+function pintarFichas(){
+  var q=($('buscar-contacto').value||'').toLowerCase();
+  var lista = E.fichas.filter(function(f){
+    if(q && String(f.nombre).toLowerCase().indexOf(q)<0 && String(f.sector||'').toLowerCase().indexOf(q)<0) return false;
+    if(E.filtro==='agricultor') return f.rol!=='comprador';
+    if(E.filtro==='comprador') return f.rol==='comprador';
+    if(E.filtro==='riesgo') return f.riesgo_fuga==='alto'||f.riesgo_fuga==='medio';
+    if(E.filtro==='oro') return f.nivel==='Oro';
+    return true;
+  });
+  $('lista-fichas').innerHTML = lista.length ? lista.map(fichaHTML).join('')
+    : '<div class="vacio">Ningún contacto con ese filtro. Pulsa "+ Nuevo" para registrar al primero.</div>';
+}
+
+function fichaHTML(f){
+  var av = f.nivel==='Oro'?'oro':(f.riesgo_fuga==='alto'?'riesgo':'');
+  var tags = '<span class="tag '+(f.nivel==='Oro'?'oro':(f.nivel==='Plata'?'azul':''))+'">'+f.nivel+'</span>';
+  if(f.riesgo_fuga==='alto') tags+=' <span class="tag rojo">En riesgo</span>';
+  if(f.rol==='comprador') tags+=' <span class="tag azul">Comprador</span>';
+  if(f.saldo_pendiente>0.5) tags+=' <span class="tag oro">Debe '+d$(f.saldo_pendiente,0)+'</span>';
+  var ultima = f.ultima_operacion ? ('Última: '+f.ultima_operacion+' · hace '+f.dias_sin_operar+' días') : 'Sin operaciones aún';
+  return '<div class="item" onclick="verFicha(\''+esc(f.id)+'\')">'+
+    '<div class="av '+av+'">'+esc(iniciales(f.nombre))+'</div>'+
+    '<div class="cuerpo"><div class="t">'+esc(f.nombre)+'</div>'+
+    '<div class="d">'+tags+'</div>'+
+    '<div class="d">'+esc(ultima)+' · '+num(f.qq_total,1)+' qq en total</div></div>'+
+    '<div class="lado">'+f.score+'<span class="mini">score</span></div></div>';
+}
+
+function verFicha(id){
+  var f = E.fichas.filter(function(x){ return String(x.id)===String(id); })[0];
+  if(!f) return;
+  var datos = f.sector || f.tipo_cacao || f.hectareas
+    ? '<div class="item"><div class="cuerpo"><div class="t">Datos de la finca</div><div class="d">'+
+      esc(f.sector||'')+(f.tipo_cacao?' · '+esc(f.tipo_cacao):'')+(f.hectareas?' · '+esc(f.hectareas)+' ha':'')+'</div>'+
+      (f.notas?'<div class="d">'+esc(f.notas)+'</div>':'')+'</div></div>'
+    : '';
+  var html =
+    '<div class="kpis" style="margin-bottom:12px">'+
+      kpi('Quintales', num(f.qq_total,1)) + kpi('Operaciones', f.operaciones) +
+      kpi('Movido en USD', d$(f.usd_total,0)) + kpi('Nivel', f.nivel, 'oro') +
+      kpi('Score fidelidad', f.score) + kpi('Puntos', num(f.puntos,0), 'oro') +
+      kpi('Saldo por pagar', d$(f.saldo_pendiente,0), f.saldo_pendiente>0?'baja':'') +
+      kpi('Anticipos', d$(f.anticipo_pendiente,0)) +
+    '</div>'+
+    '<div class="item"><div class="cuerpo"><div class="t">Ritmo de operación</div>'+
+    '<div class="d">Opera cada <b>'+f.intervalo_dias+'</b> días. Última vez: <b>'+(f.ultima_operacion||'nunca')+'</b>.</div>'+
+    '<div class="d">Próximo contacto sugerido: <b>'+f.proxima_visita+'</b> · riesgo de fuga: <b>'+f.riesgo_fuga+'</b></div>'+
+    '</div></div>'+ datos +
+    '<div class="grid-2" style="margin-top:12px">'+
+      '<button class="btn-grande compra" onclick="cerrarHoja();abrirCompra(\''+esc(f.id)+'\')">Registrar compra</button>'+
+      '<button class="btn-grande" onclick="cerrarHoja();abrirWhatsapp(\''+esc(f.id)+'\')">Enviar WhatsApp</button>'+
+    '</div>'+
+    '<div class="grid-2" style="margin-top:6px">'+
+      '<button class="btn-mini" onclick="cerrarHoja();abrirRecordatorio(\''+esc(f.id)+'\')">+ Recordatorio</button>'+
+      '<button class="btn-mini" onclick="cerrarHoja();abrirAnticipo(\''+esc(f.id)+'\')">+ Anticipo</button>'+
+    '</div>'+
+    '<button class="btn-mini" style="width:100%;margin-top:8px" onclick="cerrarHoja();abrirContacto(\''+esc(f.id)+'\')">Editar datos</button>';
+  abrirHoja(f.nombre, html);
+}
+
+function abrirContacto(id){
+  var f = id ? E.fichas.filter(function(x){return String(x.id)===String(id);})[0] : null;
+  f = f || {};
+  var tipos = ['','Nacional fino de aroma','CCN-51','Mezcla'];
+  var html =
+    '<div class="form-grid">'+
+    '<label class="ancho">Nombre<input id="c-nombre" value="'+esc(f.nombre||'')+'" placeholder="Nombre y apellido"></label>'+
+    '<label>Rol<select id="c-rol">'+
+      '<option value="agricultor"'+(f.rol!=='comprador'?' selected':'')+'>Agricultor</option>'+
+      '<option value="comprador"'+(f.rol==='comprador'?' selected':'')+'>Comprador</option>'+
+    '</select></label>'+
+    '<label>Teléfono<input id="c-tel" type="tel" value="'+esc(f.telefono||'')+'" placeholder="0991234567"></label>'+
+    '<label>Sector<input id="c-sector" value="'+esc(f.sector||'')+'" placeholder="Recinto o parroquia"></label>'+
+    '<label>Tipo de cacao<select id="c-tipo">'+
+      tipos.map(function(t){ return '<option'+(f.tipo_cacao===t?' selected':'')+'>'+t+'</option>'; }).join('')+
+    '</select></label>'+
+    '<label>Hectáreas<input id="c-ha" type="number" step="0.5" value="'+esc(f.hectareas||'')+'"></label>'+
+    '<label class="ancho">Días entre cosechas<input id="c-dias" type="number" value="'+
+      esc(f.intervalo_dias||E.config.dias_recontacto_default||15)+'"></label>'+
+    '<label class="ancho">Notas<textarea id="c-notas" placeholder="Acuerdos, forma de pago, cómo llegar…">'+esc(f.notas||'')+'</textarea></label>'+
+    '</div>'+
+    '<button class="btn-primario" onclick="guardarContacto('+(f.id?('\''+esc(f.id)+'\''):'null')+')">Guardar contacto</button>';
+  abrirHoja(f.id?'Editar contacto':'Nuevo contacto', html);
+}
+
+function guardarContacto(id){
+  var datos = {
+    id: id||'', rol: $('c-rol').value, nombre: $('c-nombre').value.trim(),
+    telefono: $('c-tel').value.trim(), sector: $('c-sector').value.trim(),
+    tipo_cacao: $('c-tipo').value, hectareas: $('c-ha').value,
+    dias_recontacto: $('c-dias').value, notas: $('c-notas').value.trim(), estado:'activo'
+  };
+  if(!datos.nombre){ toast('Escribe el nombre', true); return; }
+  toast('Guardando…');
+  sv('api_guardarContacto', datos).then(function(r){
+    E.fichas=r.fichas||E.fichas; cache('fichas',E.fichas); pintarFichas(); cerrarHoja(); toast('Contacto guardado');
+  }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+}
+
+/* ===================== COMPRAS Y VENTAS ===================== */
+function selectorContactos(idSel, rol, seleccionado){
+  var lista = E.fichas.filter(function(f){ return rol==='comprador' ? f.rol==='comprador' : f.rol!=='comprador'; });
+  var etiqueta = rol==='comprador' ? 'Comprador' : 'Agricultor';
+  if(!lista.length){
+    return '<label class="ancho">'+etiqueta+'<select id="'+idSel+'"><option value="">— registra primero un contacto —</option></select></label>';
+  }
+  return '<label class="ancho">'+etiqueta+'<select id="'+idSel+'">'+
+    lista.map(function(f){
+      return '<option value="'+esc(f.id)+'"'+(String(f.id)===String(seleccionado)?' selected':'')+'>'+
+        esc(f.nombre)+' · '+f.nivel+'</option>';
+    }).join('')+'</select></label>';
+}
+
+/* Si abres una hoja antes de que carguen las fichas, el selector sale vacio:
+   en cuanto llegan, se vuelve a llenar sin cerrar la hoja. */
+function refrescarSelectorContactos(){
+  [['k-contacto','agricultor'],['vt-contacto','comprador'],['r-contacto','todos']].forEach(function(par){
+    var sel=$(par[0]); if(!sel) return;
+    var rol=par[1];
+    var lista=E.fichas.filter(function(f){
+      return rol==='comprador' ? f.rol==='comprador' : (rol==='agricultor' ? f.rol!=='comprador' : true);
+    });
+    if(!lista.length) return;
+    var actual=sel.value;
+    sel.innerHTML = lista.map(function(f){
+      return '<option value="'+esc(f.id)+'"'+(String(f.id)===String(actual)?' selected':'')+'>'+
+        esc(f.nombre)+' · '+f.nivel+'</option>';
+    }).join('');
+  });
+}
+
+function abrirCompra(contactoId){
+  if(!E.fichas.length) cargarCRM();
+  var p = E.precios || {};
+  var html =
+    '<div class="sim-resultado" id="k-techo" style="margin-bottom:12px">&mdash;</div>'+
+    '<div class="form-grid">'+
+    selectorContactos('k-contacto','agricultor',contactoId)+
+    '<label>Fecha<input id="k-fecha" type="date" value="'+hoyISO()+'"></label>'+
+    '<label>Tipo<select id="k-tipo" onchange="sugerirPrecioCompra()">'+
+      '<option value="baba">Baba</option><option value="seco">Seco</option></select></label>'+
+    '<label>Lo mides en<select id="k-unidad" onchange="sugerirPrecioCompra()">'+
+      '<option value="baldes">Baldes</option><option value="qq">Quintales</option></select></label>'+
+    '<label><span id="k-lbl-cant">Baldes</span><input id="k-qq" type="number" step="0.25" inputmode="decimal" placeholder="0" oninput="calcularCompra()"></label>'+
+    '<label id="k-fila-hum" style="display:none">Humedad %<input id="k-hum" type="number" step="0.5" value="'+esc(E.config.humedad_base||7)+'" oninput="calcularCompra()"></label>'+
+    '<label><span id="k-lbl-precio">Precio por balde</span><input id="k-precio" type="number" step="0.5" inputmode="decimal" value="0" oninput="calcularCompra()"></label>'+
+    '<label>Pagado ahora<input id="k-pagado" type="number" step="1" inputmode="decimal" placeholder="todo"></label>'+
+    '<label>Calidad<select id="k-calidad"><option>Buena</option><option>Regular</option><option>Excelente</option></select></label>'+
+    '<label>Recontactar en (días)<input id="k-dias" type="number" value="'+esc(E.config.dias_recontacto_default||15)+'"></label>'+
+    '<label class="ancho">Notas<textarea id="k-notas" placeholder="Observaciones del lote"></textarea></label>'+
+    '</div>'+
+    '<div class="sim-resultado" id="k-out">—</div>'+
+    '<button class="btn-primario" onclick="guardarCompra()">Guardar compra</button>';
+  abrirHoja('Registrar compra', html);
+  sugerirPrecioCompra();
+}
+
+function sugerirPrecioCompra(){
+  var tipo = $('k-tipo').value, porBalde = $('k-unidad').value==='baldes';
+  var lado = (E.precios && E.precios[tipo]) || {};
+  $('k-lbl-cant').textContent   = porBalde ? 'Baldes' : 'Quintales';
+  $('k-lbl-precio').textContent = porBalde ? 'Precio por balde' : 'Precio por quintal';
+  $('k-precio').value = porBalde ? n2(lado.precio_balde) : n2(lado.max_qq);
+  $('k-fila-hum').style.display = tipo==='seco' ? '' : 'none';
+  $('k-techo').innerHTML = textoTecho();
+  calcularCompra();
+}
+
+/* Los dos techos del dia, porque no son el mismo numero. */
+function textoTecho(){
+  var p=E.precios||{}, ba=p.baba||{}, se=p.seco||{};
+  return 'En baba hasta <b>'+d$(ba.precio_balde)+'</b> el balde ('+d$(ba.max_qq)+' el quintal)'+
+    '<br>En seco hasta <b>'+d$(se.max_qq)+'</b> el quintal ('+d$(se.precio_balde)+' el balde)';
+}
+
+/* La humedad no baja el precio: baja el peso que se paga. Sebastian pesa el
+   saco, le resta ese porcentaje en libras y paga lo que queda. */
+function detalleCompra(){
+  var tipo     = $('k-tipo').value;
+  var porBalde = $('k-unidad').value==='baldes';
+  var lado     = (E.precios && E.precios[tipo]) || {};
+  var baldes   = n2(lado.baldes_qq) || (tipo==='baba' ? 7 : 4);
+  var cant     = n2($('k-qq').value);
+  var precio   = n2($('k-precio').value);
+  var hum      = tipo==='seco' ? n2($('k-hum').value) : 0;
+  var qqBrutos = porBalde ? cant/baldes : cant;
+  return { tipo:tipo, porBalde:porBalde, baldes:baldes, cant:cant, precio:precio, hum:hum,
+           qqBrutos:qqBrutos, qqNetos:qqBrutos*(1-hum/100),
+           total:cant*precio*(1-hum/100),
+           techo: porBalde ? n2(lado.precio_balde) : n2(lado.max_qq) };
+}
+
+function calcularCompra(){
+  var d = detalleCompra(), lineas = [];
+  if(d.porBalde) lineas.push(num(d.cant,0)+' baldes de '+(d.tipo==='baba'?'baba':'seco')+
+                             ' = '+num(d.qqBrutos,2)+' quintales');
+  if(d.hum>0) lineas.push(num(d.qqBrutos*100,0)+' lb menos '+num(d.qqBrutos*d.hum,1)+
+                          ' lb por el '+num(d.hum,1)+'% de humedad: pagas '+num(d.qqNetos*100,0)+' lb');
+  var aviso = d.precio > d.techo+0.01
+    ? '<br><span style="color:#e4655e">Cuidado: el techo de hoy es '+d$(d.techo)+'.</span>' : '';
+  $('k-out').innerHTML = 'Total a pagar: <b>'+d$(d.total)+'</b>'+
+    (lineas.length ? '<br>'+lineas.join('<br>') : '') + aviso;
+}
+
+function guardarCompra(){
+  var sel=$('k-contacto');
+  if(!sel || !sel.value){ toast('Elige el agricultor', true); return; }
+  var d = detalleCompra();
+  if(d.cant<=0){ toast(d.porBalde?'Pon los baldes':'Pon los quintales', true); return; }
+  var f = E.fichas.filter(function(x){return String(x.id)===String(sel.value);})[0]||{};
+  var r2 = function(n){ return Math.round(n*100)/100; };
+  var datos = {
+    contacto_id: sel.value, contacto_nombre: f.nombre||'', telefono: f.telefono||'',
+    fecha: $('k-fecha').value, tipo: d.tipo,
+    unidades: d.cant, unidad: d.porBalde?'baldes':'qq', precio_unidad: r2(d.precio),
+    quintales: r2(d.qqNetos), quintales_brutos: r2(d.qqBrutos),
+    humedad: d.hum, libras_descontadas: r2(d.qqBrutos*d.hum),
+    precio_qq: d.qqNetos ? r2(d.total/d.qqNetos) : 0, total: r2(d.total),
+    pagado: $('k-pagado').value, calidad: $('k-calidad').value,
+    dias_recontacto: $('k-dias').value, notas: $('k-notas').value
+  };
+  toast('Guardando compra…');
+  sv('api_guardarCompra', datos).then(function(r){
+    cerrarHoja(); toast('Compra registrada por '+d$(r.compra.total));
+    E.ops=null; cargarCRM(); cargarOperaciones();
+    if(E.inicio){
+      E.inicio.inventario=r.inventario; E.inicio.reporte=r.reporte;
+      pintarInventarioMini(r.inventario); pintarKpisMes(r.reporte); cache('inicio',E.inicio);
+    }
+    ofrecerGracias(datos, r.compra);
+  }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+}
+
+function ofrecerGracias(datos, compra){
+  if(!datos.telefono) return;
+  var pl = E.plantillas.filter(function(p){ return String(p.nombre).indexOf('Gracias')>-1; })[0];
+  if(!pl) return;
+  window._waDatos = datosMensaje({nombre:datos.contacto_nombre}, compra);
+  var texto = rellenar(pl.texto, window._waDatos);
+  abrirHoja('Agradecer la entrega',
+    '<p class="nota">Un mensaje después de cada entrega es lo que más fideliza al agricultor. El texto ya está listo.</p>'+
+    '<label style="margin-top:10px">Mensaje<textarea id="wa-texto">'+esc(texto)+'</textarea></label>'+
+    enlaceWhatsapp()+
+    '<button class="btn-mini" style="width:100%;margin-top:8px" onclick="cerrarHoja()">Después</button>');
+  prepararEnlaceWa(datos.telefono);
+}
+
+function abrirVenta(){
+  if(!E.fichas.length) cargarCRM();
+  var inv = E.inicio ? E.inicio.inventario : {stock_qq:0, costo_promedio_qq:0};
+  var sugerido = E.precios ? E.precios.precio_ref_qq : 0;
+  var html =
+    '<div class="sim-resultado" style="margin-bottom:12px">En bodega: <b>'+num(inv.stock_qq,1)+' qq</b>'+
+    '<br>Costo medio '+d$(inv.costo_promedio_qq)+'/qq · referencia de venta '+d$(sugerido)+'/qq</div>'+
+    '<div class="form-grid">'+
+    selectorContactos('vt-contacto','comprador')+
+    '<label>Fecha<input id="vt-fecha" type="date" value="'+hoyISO()+'"></label>'+
+    '<label>Quintales<input id="vt-qq" type="number" step="0.25" inputmode="decimal" oninput="calcularVenta()"></label>'+
+    '<label class="ancho">Precio por qq<input id="vt-precio" type="number" step="0.5" inputmode="decimal" value="'+
+      esc(sugerido)+'" oninput="calcularVenta()"></label>'+
+    '<label class="ancho">Notas<textarea id="vt-notas" placeholder="Contrato, calidad entregada, forma de pago"></textarea></label>'+
+    '</div>'+
+    '<div class="sim-resultado" id="vt-out">—</div>'+
+    '<button class="btn-primario" onclick="guardarVenta()">Guardar venta</button>';
+  abrirHoja('Registrar venta', html);
+  calcularVenta();
+}
+
+function calcularVenta(){
+  var inv = E.inicio ? E.inicio.inventario : {costo_promedio_qq:0, stock_qq:0};
+  var qq=n2($('vt-qq').value), precio=n2($('vt-precio').value);
+  var total=qq*precio, margen=total-qq*n2(inv.costo_promedio_qq);
+  var aviso = qq>n2(inv.stock_qq)+0.01
+    ? '<br><span style="color:#e4655e">Estás vendiendo más de lo que tienes en bodega.</span>' : '';
+  $('vt-out').innerHTML='Cobras <b>'+d$(total)+'</b> · utilidad '+d$(margen)+
+    (total>0?' ('+num((margen/total)*100,1)+'%)':'')+aviso;
+}
+
+function guardarVenta(){
+  var sel=$('vt-contacto');
+  if(!sel || !sel.value){ toast('Elige el comprador', true); return; }
+  if(n2($('vt-qq').value)<=0){ toast('Pon los quintales', true); return; }
+  var f=E.fichas.filter(function(x){return String(x.id)===String(sel.value);})[0]||{};
+  toast('Guardando venta…');
+  sv('api_guardarVenta', {
+    contacto_id: sel.value, contacto_nombre: f.nombre||'', fecha: $('vt-fecha').value,
+    quintales: n2($('vt-qq').value), precio_qq: n2($('vt-precio').value), notas: $('vt-notas').value
+  }).then(function(r){
+    cerrarHoja(); toast('Venta registrada · utilidad '+d$(r.venta.margen_total));
+    E.ops=null; cargarOperaciones();
+    if(E.inicio){
+      E.inicio.inventario=r.inventario; E.inicio.reporte=r.reporte;
+      pintarInventarioMini(r.inventario); pintarKpisMes(r.reporte); cache('inicio',E.inicio);
+    }
+  }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+}
+
+function cargarOperaciones(){
+  sv('api_operaciones', 50).then(function(r){
+    E.ops=r; pintarOperaciones();
+    var i=r.inventario;
+    $('kpis-inventario').innerHTML =
+      kpi('Stock en bodega', num(i.stock_qq,1)+' qq','oro') +
+      kpi('Costo medio', d$(i.costo_promedio_qq)) +
+      kpi('Valor en bodega', d$(i.valor_inventario,0)) +
+      kpi('Por pagar', d$(i.por_pagar,0), i.por_pagar>0?'baja':'') +
+      kpi('Comprado total', num(i.qq_comprados,1)+' qq') +
+      kpi('Vendido total', num(i.qq_vendidos,1)+' qq');
+  }).catch(function(){ toast('No pude cargar los movimientos', true); });
+}
+
+function pintarOperaciones(){
+  if(!E.ops) return;
+  var esCompra = E.tabOps==='compras';
+  var lista = esCompra ? E.ops.compras : E.ops.ventas;
+  if(!lista.length){ $('lista-ops').innerHTML='<div class="vacio">Sin movimientos todavía.</div>'; return; }
+  $('lista-ops').innerHTML = lista.map(function(o){
+    var sub = esCompra
+      ? (o.unidad==='baldes'
+          ? num(o.unidades,0)+' baldes de '+(o.tipo==='seco'?'seco':'baba')+' a '+d$(o.precio_unidad)+
+            ' · '+num(o.quintales,1)+' qq'
+          : num(o.quintales,1)+' qq '+(o.tipo==='seco'?'seco':'baba')+' a '+d$(o.precio_unidad)+'/qq'+
+            (n2(o.humedad)>0 ? ' · humedad '+num(o.humedad,1)+'%' : ''))
+      : num(o.quintales,1)+' qq a '+d$(o.precio_qq)+'/qq · utilidad '+d$(o.margen_total);
+    var extra = esCompra && n2(o.saldo)>0 ? ' <span class="tag oro">Debe '+d$(o.saldo,0)+'</span>' : '';
+    return '<div class="item"><div class="av">'+esc(iniciales(o.contacto_nombre))+'</div>'+
+      '<div class="cuerpo"><div class="t">'+esc(o.contacto_nombre||'—')+extra+'</div>'+
+      '<div class="d">'+esc(o.fecha)+' · '+sub+'</div></div>'+
+      '<div class="lado">'+d$(o.total,0)+'</div></div>';
+  }).join('');
+}
+
+/* ===================== AGENDA Y RECORDATORIOS ===================== */
+function cargarRecordatorios(){
+  sv('api_recordatorios').then(function(r){
+    pintarAgendaLista(r.agenda||[]);
+    var pend=(r.recordatorios||[]).filter(function(x){ return x.estado!=='completado'; });
+    $('lista-recordatorios').innerHTML = pend.length ? pend.map(function(x){
+      return '<div class="item"><div class="cuerpo"><div class="t">'+esc(x.contacto_nombre||x.tipo)+'</div>'+
+        '<div class="d">'+esc(x.tipo)+' · para el '+esc(x.fecha_objetivo)+'</div>'+
+        '<div class="d">'+esc(x.mensaje||'')+'</div></div>'+
+        '<button class="btn-mini" onclick="completarRecordatorio(\''+esc(x.id)+'\')">Listo</button></div>';
+    }).join('') : '<div class="vacio">No hay recordatorios programados.</div>';
+  }).catch(function(){ toast('No pude cargar la agenda', true); });
+}
+
+function pintarAgendaLista(agenda){
+  $('lista-agenda').innerHTML = agenda.length ? agenda.map(itemAgendaHTML).join('')
+    : '<div class="vacio">Todo al día.</div>';
+  pintarAgendaInicio(agenda);
+}
+
+function completarRecordatorio(id){
+  sv('api_completarRecordatorio', id).then(function(){
+    toast('Marcado como hecho'); cargarRecordatorios();
+  }).catch(function(){ toast('No se pudo marcar', true); });
+}
+
+function abrirRecordatorio(contactoId){
+  if(!E.fichas.length) cargarCRM();
+  var motivos = ['Siguiente cosecha','Cobro de saldo','Visita a la finca','Oferta de precio','Entrega de anticipo','Seguimiento'];
+  var html='<div class="form-grid">'+
+    '<label class="ancho">Contacto<select id="r-contacto">'+
+      E.fichas.map(function(f){
+        return '<option value="'+esc(f.id)+'"'+(String(f.id)===String(contactoId)?' selected':'')+'>'+esc(f.nombre)+'</option>';
+      }).join('')+'</select></label>'+
+    '<label>Motivo<select id="r-tipo">'+motivos.map(function(t){return '<option>'+t+'</option>';}).join('')+'</select></label>'+
+    '<label>Recordar en<select id="r-plazo" onchange="recalcFecha()">'+
+      '<option value="3">3 días</option><option value="7">1 semana</option>'+
+      '<option value="15" selected>15 días</option><option value="30">1 mes</option>'+
+      '<option value="0">Fecha exacta</option></select></label>'+
+    '<label class="ancho">Fecha<input id="r-fecha" type="date" value="'+masDias(15)+'"></label>'+
+    '<label class="ancho">Nota<textarea id="r-msg" placeholder="Qué le vas a decir o qué acordaron"></textarea></label>'+
+    '</div>'+
+    '<button class="btn-primario" onclick="guardarRecordatorio()">Programar recordatorio</button>';
+  abrirHoja('Nuevo recordatorio', html);
+}
+
+function recalcFecha(){
+  var d=parseInt($('r-plazo').value,10);
+  if(d>0) $('r-fecha').value=masDias(d);
+}
+
+function guardarRecordatorio(){
+  var sel=$('r-contacto');
+  if(!sel || !sel.value){ toast('Elige el contacto', true); return; }
+  var f=E.fichas.filter(function(x){return String(x.id)===String(sel.value);})[0]||{};
+  sv('api_guardarRecordatorio', {
+    contacto_id: sel.value, contacto_nombre: f.nombre||'', telefono: f.telefono||'',
+    tipo: $('r-tipo').value, fecha_objetivo: $('r-fecha').value, mensaje: $('r-msg').value
+  }).then(function(){ cerrarHoja(); toast('Recordatorio programado'); cargarRecordatorios(); })
+   .catch(function(){ toast('No se pudo programar', true); });
+}
+
+function abrirAnticipo(contactoId){
+  var f=E.fichas.filter(function(x){return String(x.id)===String(contactoId);})[0]||{};
+  abrirHoja('Anticipo a '+(f.nombre||''),
+    '<p class="nota">Adelantar dinero antes de la cosecha es la herramienta más fuerte para amarrar al agricultor. Queda registrado como saldo a tu favor.</p>'+
+    '<div class="form-grid" style="margin-top:10px">'+
+    '<label>Tipo<select id="a-tipo"><option value="anticipo">Anticipo entregado</option><option value="abono">Descuento o abono</option></select></label>'+
+    '<label>Monto<input id="a-monto" type="number" step="5" inputmode="decimal"></label>'+
+    '<label class="ancho">Nota<textarea id="a-notas" placeholder="Para jornales, insumos, etc."></textarea></label>'+
+    '</div><button class="btn-primario" onclick="guardarAnticipo(\''+esc(contactoId)+'\')">Guardar</button>');
+}
+
+function guardarAnticipo(id){
+  var f=E.fichas.filter(function(x){return String(x.id)===String(id);})[0]||{};
+  sv('api_guardarAnticipo', { contacto_id:id, contacto_nombre:f.nombre||'',
+    tipo:$('a-tipo').value, monto:n2($('a-monto').value), notas:$('a-notas').value })
+  .then(function(r){ E.fichas=r.fichas; cache('fichas',E.fichas); pintarFichas(); cerrarHoja(); toast('Anticipo registrado'); })
+  .catch(function(){ toast('No se pudo guardar', true); });
+}
+
+/* ===================== WHATSAPP ===================== */
+function datosMensaje(f, op){
+  var p=E.precios||{};
+  return {
+    nombre: String(f.nombre||'').split(' ')[0] || f.nombre || '',
+    nombre_completo: f.nombre||'',
+    responsable: E.config.nombre_responsable||'',
+    negocio: E.config.nombre_negocio||'',
+    fecha: new Date().toLocaleDateString('es-EC'),
+    precio_qq: n2((p.seco||{}).max_qq).toFixed(2),
+    precio_balde: n2((p.baba||{}).precio_balde).toFixed(2),
+    precio_qq_baba: n2((p.baba||{}).max_qq).toFixed(2),
+    precio_balde_seco: n2((p.seco||{}).precio_balde).toFixed(2),
+    cantidad: op
+      ? (op.unidad==='baldes' ? num(op.unidades,0)+' baldes' : num(op.quintales,1)+' quintales')
+      : (f.qq_total ? num(f.qq_total,1)+' quintales' : ''),
+    precio_venta: n2(p.precio_ref_qq).toFixed(2),
+    quintales: op ? op.quintales : (f.qq_total||''),
+    total: op ? n2(op.total).toFixed(2) : '',
+    saldo: n2(f.saldo_pendiente).toFixed(2),
+    nivel: f.nivel||'', puntos: f.puntos||''
+  };
+}
+
+function rellenar(texto, datos){
+  return String(texto).replace(/\{(\w+)\}/g, function(m,k){
+    return datos[k]!==undefined && datos[k]!=='' ? datos[k] : m; });
+}
+
+function abrirWhatsapp(contactoId){
+  var f=E.fichas.filter(function(x){return String(x.id)===String(contactoId);})[0];
+  if(!f){ toast('No encontré el contacto', true); return; }
+  if(!f.telefono){ toast('Ese contacto no tiene teléfono guardado', true); return; }
+  window._waDatos = datosMensaje(f);
+  var opciones = E.plantillas.map(function(p,i){
+    return '<button class="btn-mini" style="width:100%;text-align:left;margin-bottom:6px" onclick="usarPlantilla('+i+')">'+
+      esc(p.nombre)+'</button>'; }).join('');
+  abrirHoja('WhatsApp a '+f.nombre,
+    '<p class="nota">Elige una plantilla, revisa el texto y se abre WhatsApp con el mensaje listo para enviar.</p>'+
+    '<div style="margin:10px 0">'+opciones+'</div>'+
+    '<label>Mensaje<textarea id="wa-texto">'+
+      esc(rellenar((E.plantillas[0]||{}).texto||'', window._waDatos))+'</textarea></label>'+
+    enlaceWhatsapp());
+  prepararEnlaceWa(f.telefono);
+}
+
+function usarPlantilla(i){
+  var p=E.plantillas[i]; if(!p) return;
+  $('wa-texto').value = rellenar(p.texto, window._waDatos||{});
+}
+
+function telWa(tel){
+  var t=String(tel||'').replace(/[^0-9]/g,'');
+  var pais=String(E.config.codigo_pais_whatsapp||'593');
+  if(t.indexOf(pais)===0 && t.length>9) return t;
+  if(t.charAt(0)==='0') t=t.substring(1);
+  return pais+t;
+}
+
+function enlaceWhatsapp(){
+  return '<a class="btn-primario" id="wa-link" target="_blank" rel="noopener" href="#" '+
+    'onclick="setTimeout(function(){cerrarHoja();toast(\'Abriendo WhatsApp…\');},300)">Abrir WhatsApp</a>';
+}
+function prepararEnlaceWa(tel){
+  var caja=$('wa-texto'), enlace=$('wa-link');
+  if(!caja || !enlace) return;
+  function actualizar(){
+    enlace.href='https://wa.me/'+telWa(tel)+'?text='+encodeURIComponent(caja.value);
+  }
+  caja.oninput=actualizar;
+  actualizar();
+}
+
+/* ===================== REPORTES Y PLANTILLAS ===================== */
+function cargarReporte(){
+  sv('api_reporte').then(function(r){
+    E.reporte=r;
+    var m=r.mes;
+    $('kpis-reporte').innerHTML =
+      kpi('Mes', m.mes) + kpi('Utilidad', d$(m.utilidad,0), m.utilidad>=0?'sube':'baja') +
+      kpi('Compras', d$(m.compras_usd,0)) + kpi('Ventas', d$(m.ventas_usd,0)) +
+      kpi('Quintales comprados', num(m.compras_qq,1)) + kpi('Margen', num(m.margen_pct,1)+'%','oro');
+    pintarBarras(r.historico||[]);
+    var tops = (r.top_agricultores||[]).slice(0,5).map(function(f,i){
+      return '<div class="item"><div class="av '+(i===0?'oro':'')+'">'+(i+1)+'</div>'+
+        '<div class="cuerpo"><div class="t">'+esc(f.nombre)+' <span class="tag '+(f.nivel==='Oro'?'oro':'')+'">'+f.nivel+'</span></div>'+
+        '<div class="d">'+num(f.qq_total,1)+' qq · '+f.operaciones+' entregas · '+d$(f.usd_total,0)+'</div></div>'+
+        '<div class="lado">'+f.score+'</div></div>';
+    }).join('');
+    $('tops').innerHTML = '<div class="etiqueta" style="margin:12px 0 6px">Tus mejores agricultores</div>'+
+      (tops||'<div class="vacio">Aún sin datos.</div>');
+  }).catch(function(){ toast('No pude cargar el reporte', true); });
+  sv('api_plantillas').then(function(r){ E.plantillas=r.plantillas||[]; pintarPlantillas(); }).catch(function(){});
+}
+
+function pintarBarras(hist){
+  var h=hist.slice(-6);
+  if(!h.length){ $('barras-mes').innerHTML=''; return; }
+  var max=1;
+  h.forEach(function(x){ max=Math.max(max, x.compras, x.ventas); });
+  $('barras-mes').innerHTML = h.map(function(x){
+    return '<div class="col"><div class="b v" style="height:'+(x.ventas/max*100)+'%"></div>'+
+      '<div class="b c" style="height:'+(x.compras/max*100)+'%"></div>'+
+      '<div class="et">'+esc(x.mes.slice(5))+'</div></div>';
+  }).join('');
+}
+
+function pintarPlantillas(){
+  $('lista-plantillas').innerHTML = (E.plantillas||[]).map(function(p,i){
+    return '<div class="item" onclick="abrirPlantilla('+i+')"><div class="cuerpo">'+
+      '<div class="t">'+esc(p.nombre)+' <span class="tag">'+esc(p.categoria||'')+'</span></div>'+
+      '<div class="d">'+esc(String(p.texto).slice(0,90))+'…</div></div></div>';
+  }).join('') || '<div class="vacio">Sin plantillas.</div>';
+}
+
+function abrirPlantilla(i){
+  var p = (i===undefined||i===null) ? {} : (E.plantillas[i]||{});
+  abrirHoja(p.id?'Editar plantilla':'Nueva plantilla',
+    '<div class="form-grid">'+
+    '<label class="ancho">Nombre<input id="p-nombre" value="'+esc(p.nombre||'')+'"></label>'+
+    '<label class="ancho">Categoría<input id="p-cat" value="'+esc(p.categoria||'general')+'"></label>'+
+    '<label class="ancho">Texto<textarea id="p-texto" style="min-height:140px">'+esc(p.texto||'')+'</textarea></label>'+
+    '</div>'+
+    '<p class="nota">Variables: {nombre}, {precio_qq} (quintal seco), {precio_balde} (balde de baba), {precio_qq_baba}, {precio_balde_seco}, {precio_venta}, {cantidad}, {quintales}, {total}, {saldo}, {fecha}, {negocio}, {responsable}, {nivel}, {puntos}</p>'+
+    '<button class="btn-primario" onclick="guardarPlantilla('+(p.id?('\''+esc(p.id)+'\''):'null')+')">Guardar plantilla</button>');
+}
+
+function guardarPlantilla(id){
+  sv('api_guardarPlantilla', { id:id||'', nombre:$('p-nombre').value, categoria:$('p-cat').value, texto:$('p-texto').value })
+  .then(function(r){ E.plantillas=r.plantillas; pintarPlantillas(); cerrarHoja(); toast('Plantilla guardada'); })
+  .catch(function(){ toast('No se pudo guardar', true); });
+}
+
+/* ===================== AJUSTES ===================== */
+var CFG_VISIBLE = [
+  ['nombre_negocio','Nombre del negocio','Aparece en los mensajes de WhatsApp'],
+  ['nombre_responsable','Quién firma los mensajes','Nombre del responsable'],
+  ['contrato_bolsa','Contrato de la bolsa','Cuál sigues en ICE Nueva York. Hoy: CCH7 · marzo 2027'],
+  ['ganancia_exportador_usd_t','Ganancia del exportador (USD/t)','Lo que se queda el exportador sobre la bolsa. Hoy 300'],
+  ['quintales_por_tonelada','Quintales por tonelada','Cuántos quintales entran en 1.000 kg. Normalmente 22'],
+  ['ganancia_qq_baba','Tu ganancia en baba ($/qq)','Lo que te queda por quintal cuando compras en baba. Hoy 35'],
+  ['baldes_baba_qq','Baldes de baba por quintal','Cuántos baldes de baba hacen un quintal. Hoy 7'],
+  ['ganancia_qq_seco','Tu ganancia en seco ($/qq)','Lo que te queda por quintal cuando compras ya seco. Hoy 15'],
+  ['baldes_seco_qq','Baldes secos por quintal','Cuántos baldes de cacao seco hacen un quintal. Hoy 4'],
+  ['lugar_tendal','Dónde está el tendal','Sector del que se lee el clima'],
+  ['alerta_lluvia_prob','Avisar si la lluvia pasa de (%)','Probabilidad que dispara el aviso de recoger'],
+  ['alerta_lluvia_horas','Horas de anticipación del aviso','Con cuánto tiempo quieres que te avise'],
+  ['humedad_base','Humedad que suelen traer (%)','Solo para dejarla puesta al registrar la compra. Hoy 7'],
+  ['dias_recontacto_default','Días para recontactar agricultor','Ciclo normal entre cosechas'],
+  ['codigo_pais_whatsapp','Código de país WhatsApp','593 para Ecuador'],
+  ['email_alertas','Correo para alertas diarias','Déjalo vacío si no quieres correos'],
+  ['alerta_var_pct','Avisar si la bolsa se mueve (%)','Variación diaria que dispara el aviso']
+];
+
+function pintarConfig(){
+  $('form-config').innerHTML = CFG_VISIBLE.map(function(c){
+    var v = E.config[c[0]];
+    return '<div class="cfg-fila"><label>'+esc(c[1])+
+      '<span class="ayuda">'+esc(c[2])+'</span>'+
+      '<input id="cfg-'+c[0]+'" value="'+esc(v===undefined?'':v)+'"></label></div>';
+  }).join('');
+}
+
+function guardarConfig(){
+  var cambios={};
+  CFG_VISIBLE.forEach(function(c){ var el=$('cfg-'+c[0]); if(el) cambios[c[0]]=el.value; });
+  toast('Guardando ajustes…');
+  sv('api_guardarConfig', cambios).then(function(r){
+    E.config=r.config; toast('Ajustes guardados · recalculando'); refrescar();
+  }).catch(function(){ toast('No se pudo guardar', true); });
+}
+
+/* ===================== REFRESCAR Y EVENTOS ===================== */
+function refrescar(){
+  var b=$('btn-refrescar'); b.classList.add('girando');
+  cargarClima();
+  sv('api_inicio').then(function(r){
+    if(r.error) toast(r.error, true);
+    else { cache('inicio', r); E.inicio=r; aplicarInicio(r, false); toast('Datos actualizados'); }
+    b.classList.remove('girando');
+  }).catch(function(){ b.classList.remove('girando'); toast('Sin conexión con el servidor', true); });
+}
+
+function enlazar(selector, fn){
+  var els = document.querySelectorAll(selector);
+  for(var i=0;i<els.length;i++){
+    (function(el){ el.onclick=function(){ fn(el); }; })(els[i]);
+  }
+}
+function activar(selector, el){
+  var els=document.querySelectorAll(selector);
+  for(var i=0;i<els.length;i++) els[i].classList.remove('activo');
+  el.classList.add('activo');
+}
+
+enlazar('.tabbar button', function(b){ irA(b.getAttribute('data-v')); });
+enlazar('#tabs-rango button', function(b){
+  activar('#tabs-rango button', b); E.rango=parseInt(b.getAttribute('data-r'),10); dibujarGrafico();
+});
+enlazar('#tabs-ops button', function(b){
+  activar('#tabs-ops button', b); E.tabOps=b.getAttribute('data-t'); pintarOperaciones();
+});
+enlazar('#chips-rol button', function(b){
+  activar('#chips-rol button', b); E.filtro=b.getAttribute('data-f'); pintarFichas();
+});
+$('btn-refrescar').onclick = refrescar;
+
+arrancar();
+</script>
