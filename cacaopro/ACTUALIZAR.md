@@ -3,7 +3,7 @@
 El código nuevo está público en GitHub. Estas son las cinco direcciones, fijas
 al commit `999186f`:
 
-- https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/Codigo.gs
+- https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/C%C3%B3digo.gs
 - https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/Index.html
 - https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/css.html
 - https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/js.html
@@ -29,7 +29,7 @@ corresponde, reemplazando lo que haya (selecciona todo y pega encima).
 
 | Dirección | Archivo en Apps Script |
 |---|---|
-| `Codigo.gs` | `Código.gs` (el que ya existe, con tilde) |
+| `Código.gs` | `Código.gs` (el que ya existe, con tilde) |
 | `css.html` | `css.html` |
 | `js.html` | `js.html` |
 | `js2.html` | `js2.html` |

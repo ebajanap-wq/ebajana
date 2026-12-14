@@ -1,0 +1,104 @@
+name: Desplegar CacaoPro
+
+# Cada cambio en cacaopro/ se publica solo en la implementación de PRUEBA.
+# Para que lo vea Sebastián hay que lanzarlo a mano eligiendo "sebastian",
+# así nada llega a su teléfono sin que alguien lo decida.
+
+on:
+  push:
+    # main, y la rama de trabajo de esta sesión. Una sesión futura usará otra
+    # rama: desde ahí se publica lanzándolo a mano, o fusionando a main.
+    branches: [main, claude/happy-keller-s677rv]
+    paths:
+      - 'cacaopro/**'
+      - '.github/workflows/desplegar.yml'
+  workflow_dispatch:
+    inputs:
+      destino:
+        description: 'Dónde publicar la versión'
+        required: true
+        default: prueba
+        type: choice
+        options:
+          - prueba
+          - sebastian
+      nota:
+        description: 'Qué cambia esta versión (sale en el historial de Apps Script)'
+        required: false
+        type: string
+
+concurrency:
+  group: desplegar-cacaopro
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Fijada a la 2.4.2: la 3 cambió las banderas que usan los pasos de abajo.
+      - name: Instalar clasp
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: Poner las credenciales
+        env:
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          if [ -z "$CLASPRC" ]; then
+            echo "Falta el secreto CLASPRC_JSON. Ver cacaopro/DESPLIEGUE.md" >&2
+            exit 1
+          fi
+          printf '%s' "$CLASPRC" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+
+      - name: Guardar cómo está el proyecto antes de tocarlo
+        working-directory: cacaopro
+        run: |
+          mkdir -p "$RUNNER_TEMP/respaldo"
+          cp .clasp.json "$RUNNER_TEMP/respaldo/"
+          cd "$RUNNER_TEMP/respaldo" && clasp pull || echo "No se pudo respaldar; sigo igual"
+
+      - name: Subir el código
+        working-directory: cacaopro
+        run: clasp push -f
+
+      - name: Revisar que quede un solo archivo de código
+        working-directory: cacaopro
+        run: |
+          mkdir -p "$RUNNER_TEMP/revision"
+          cp .clasp.json "$RUNNER_TEMP/revision/"
+          cd "$RUNNER_TEMP/revision"
+          clasp pull
+          n=$(ls -1 *.gs *.js 2>/dev/null | wc -l)
+          echo "Archivos de código en el proyecto: $n"
+          ls -1
+          if [ "$n" -ne 1 ]; then
+            echo "Hay $n archivos de código; debe haber uno solo o las funciones se repiten." >&2
+            exit 1
+          fi
+
+      - name: Publicar la versión
+        working-directory: cacaopro
+        env:
+          ID_PRUEBA: ${{ secrets.DEPLOYMENT_PRUEBA }}
+          ID_SEBASTIAN: ${{ secrets.DEPLOYMENT_SEBASTIAN }}
+          DESTINO: ${{ github.event_name == 'workflow_dispatch' && inputs.destino || 'prueba' }}
+          NOTA: ${{ inputs.nota }}
+        run: |
+          if [ "$DESTINO" = "sebastian" ]; then ID="$ID_SEBASTIAN"; else ID="$ID_PRUEBA"; fi
+          if [ -z "$ID" ]; then
+            echo "Falta el id de la implementación '$DESTINO'. Ver cacaopro/DESPLIEGUE.md" >&2
+            exit 1
+          fi
+          nota="${NOTA:-$(git -C "$GITHUB_WORKSPACE" log -1 --pretty=%s)}"
+          clasp deploy -i "$ID" -d "$nota"
+          echo "Publicado en '$DESTINO': $nota" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Borrar las credenciales
+        if: always()
+        run: rm -f "$HOME/.clasprc.json"

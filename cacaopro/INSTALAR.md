@@ -12,7 +12,7 @@ Abre el proyecto en https://script.google.com → **CacaoPro** y pega en este or
 
 | # | Archivo de esta carpeta | Archivo en Apps Script |
 |---|---|---|
-| 1 | `Codigo.gs` | `Código.gs` |
+| 1 | `Código.gs` | `Código.gs` |
 | 2 | `css.html` | `css.html` |
 | 3 | `js.html` | `js.html` |
 | 4 | `js2.html` | `js2.html` |
@@ -64,7 +64,7 @@ Antes de que `clasp push` funcione hay que activar la API de Apps Script una
 vez, en https://script.google.com/home/usersettings.
 
 Después de `clasp push`, revisa en el editor que quede **un solo** archivo de
-código: el proyecto real lo tiene como `Código.gs` y acá se llama `Codigo.gs`.
+código: el proyecto real lo tiene como `Código.gs` y acá se llama `Código.gs`.
 Si quedaran los dos, borra el viejo; tener las funciones repetidas rompe la app.
 
 ## Qué cambió por dentro

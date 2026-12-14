@@ -22,7 +22,7 @@ en GitHub. Hazlo tú con clasp, no me hagas pegar archivos.
    copia del proyecto actual como respaldo. Dime dónde quedó.
 
 4. Fíjate cómo se llama el archivo de código en el proyecto real: es
-   `Código.gs`, con tilde, y en el repo se llama `Codigo.gs`. Haz que después
+   `Código.gs`, con tilde, y en el repo se llama `Código.gs`. Haz que después
    del push quede **un solo** archivo de código. Si quedan los dos, las
    funciones están repetidas y la app se rompe: borra el viejo.
 
