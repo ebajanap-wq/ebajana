@@ -80,7 +80,7 @@ function doGet() {
   return HtmlService.createTemplateFromFile('Index')
     .evaluate()
     .setTitle('CacaoPro')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .addMetaTag('apple-mobile-web-app-capable', 'yes')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -1086,6 +1086,18 @@ function api_config() {
 function api_guardarConfig(cambios) {
   var filas = leer_(HOJAS.CONFIG);
   var h = hoja_(HOJAS.CONFIG);
+
+  // Si cambiaron el sector del tendal, las coordenadas guardadas ya no sirven:
+  // se borran para que la proxima lectura del clima vuelva a ubicarlo.
+  if (cambios.hasOwnProperty('lugar_tendal')) {
+    var antes = String(config_().lugar_tendal || '').trim();
+    if (String(cambios.lugar_tendal || '').trim() !== antes) {
+      cambios.clima_lat = '';
+      cambios.clima_lon = '';
+      CacheService.getScriptCache().remove('clima_tendal');
+    }
+  }
+
   Object.keys(cambios).forEach(function (k) {
     var f = filas.filter(function (x) { return String(x.clave) === k; })[0];
     if (f) h.getRange(f._fila, 2).setValue(cambios[k]);

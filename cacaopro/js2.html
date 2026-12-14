@@ -556,44 +556,101 @@ function guardarPlantilla(id){
   .catch(function(){ toast('No se pudo guardar', true); });
 }
 
-/* ===================== AJUSTES ===================== */
-var CFG_VISIBLE = [
-  ['nombre_negocio','Nombre del negocio','Aparece en los mensajes de WhatsApp'],
-  ['nombre_responsable','Quién firma los mensajes','Nombre del responsable'],
-  ['contrato_bolsa','Contrato de la bolsa','Cuál sigues en ICE Nueva York. Hoy: CCH7 · marzo 2027'],
-  ['ganancia_exportador_usd_t','Ganancia del exportador (USD/t)','Lo que se queda el exportador sobre la bolsa. Hoy 300'],
-  ['quintales_por_tonelada','Quintales por tonelada','Cuántos quintales entran en 1.000 kg. Normalmente 22'],
-  ['ganancia_qq_baba','Tu ganancia en baba ($/qq)','Lo que te queda por quintal cuando compras en baba. Hoy 35'],
-  ['baldes_baba_qq','Baldes de baba por quintal','Cuántos baldes de baba hacen un quintal. Hoy 7'],
-  ['ganancia_qq_seco','Tu ganancia en seco ($/qq)','Lo que te queda por quintal cuando compras ya seco. Hoy 15'],
-  ['baldes_seco_qq','Baldes secos por quintal','Cuántos baldes de cacao seco hacen un quintal. Hoy 4'],
-  ['lugar_tendal','Dónde está el tendal','Sector del que se lee el clima'],
-  ['alerta_lluvia_prob','Avisar si la lluvia pasa de (%)','Probabilidad que dispara el aviso de recoger'],
-  ['alerta_lluvia_horas','Horas de anticipación del aviso','Con cuánto tiempo quieres que te avise'],
-  ['humedad_base','Humedad que suelen traer (%)','Solo para dejarla puesta al registrar la compra. Hoy 7'],
-  ['dias_recontacto_default','Días para recontactar agricultor','Ciclo normal entre cosechas'],
-  ['codigo_pais_whatsapp','Código de país WhatsApp','593 para Ecuador'],
-  ['email_alertas','Correo para alertas diarias','Déjalo vacío si no quieres correos'],
-  ['alerta_var_pct','Avisar si la bolsa se mueve (%)','Variación diaria que dispara el aviso']
+/* ===================== CONFIGURACIÓN ===================== */
+
+/* Cada grupo: título, de qué trata, y sus campos.
+   Campo: [clave, etiqueta, ayuda, tipo]. El tipo decide el teclado del teléfono. */
+var CFG_GRUPOS = [
+  { t:'Tu negocio', d:'cómo te identificas en los mensajes', campos:[
+    ['nombre_negocio','Nombre del negocio','Aparece en los mensajes de WhatsApp','texto'],
+    ['nombre_responsable','Quién firma los mensajes','Tu nombre, el que leen los agricultores','texto'],
+    ['codigo_pais_whatsapp','Código de país de WhatsApp','593 para Ecuador','numero']
+  ]},
+  { t:'Precio y ganancia', d:'de aquí sale el máximo que puedes pagar', campos:[
+    ['contrato_bolsa','Contrato de la bolsa','Cuál sigues en ICE Nueva York. Hoy: CCH7 · marzo 2027','texto'],
+    ['ganancia_exportador_usd_t','Ganancia del exportador (USD por tonelada)','Lo que se queda el exportador sobre la bolsa. Hoy 300','numero'],
+    ['quintales_por_tonelada','Quintales por tonelada','Cuántos quintales entran en 1.000 kg. Normalmente 22','numero'],
+    ['ganancia_qq_baba','Tu ganancia en baba (dólares por quintal)','Lo que te queda por quintal cuando compras en baba. Hoy 35','numero'],
+    ['baldes_baba_qq','Baldes de baba por quintal','Cuántos baldes de baba hacen un quintal. Hoy 7','numero'],
+    ['ganancia_qq_seco','Tu ganancia en seco (dólares por quintal)','Lo que te queda por quintal cuando compras ya seco. Hoy 15','numero'],
+    ['baldes_seco_qq','Baldes secos por quintal','Cuántos baldes de cacao seco hacen un quintal. Hoy 4','numero']
+  ]},
+  { t:'Al comprar', d:'lo que la app deja puesto para no escribirlo cada vez', campos:[
+    ['humedad_base','Humedad que suelen traer (%)','Solo para dejarla puesta al registrar la compra. Hoy 7','numero'],
+    ['dias_recontacto_default','Días para volver a buscar al agricultor','Ciclo normal entre cosechas','numero']
+  ]},
+  { t:'Tendal y clima', d:'no hay ningún aparato en el patio: es el pronóstico del sector', campos:[
+    ['lugar_tendal','Sector donde está el tendal','El pronóstico se lee de este punto. Ej: Quevedo, Ecuador','texto'],
+    ['alerta_lluvia_prob','Avisar si la lluvia pasa de (%)','Probabilidad que dispara el aviso de recoger','numero'],
+    ['alerta_lluvia_horas','Horas de anticipación del aviso','Con cuánto tiempo quieres que te avise','numero']
+  ]},
+  { t:'Avisos por correo', d:'el resumen que llega cada día', campos:[
+    ['email_alertas','Correo para alertas diarias','Déjalo vacío si no quieres correos','correo'],
+    ['alerta_var_pct','Avisar si la bolsa se mueve (%)','Variación de un día para otro que dispara el aviso','numero']
+  ]}
 ];
 
+function cfgClaves(){
+  var out=[];
+  CFG_GRUPOS.forEach(function(g){ g.campos.forEach(function(c){ out.push(c[0]); }); });
+  return out;
+}
+
 function pintarConfig(){
-  $('form-config').innerHTML = CFG_VISIBLE.map(function(c){
-    var v = E.config[c[0]];
-    return '<div class="cfg-fila"><label>'+esc(c[1])+
-      '<span class="ayuda">'+esc(c[2])+'</span>'+
-      '<input id="cfg-'+c[0]+'" value="'+esc(v===undefined?'':v)+'"></label></div>';
+  $('cfg-grupos').innerHTML = CFG_GRUPOS.map(function(g){
+    var filas = g.campos.map(function(c){
+      var v = E.config[c[0]];
+      var tipo = c[3]==='numero' ? 'number' : (c[3]==='correo' ? 'email' : 'text');
+      var extra = c[3]==='numero' ? ' inputmode="decimal" step="any"' : '';
+      return '<div class="cfg-fila"><label>'+esc(c[1])+
+        '<span class="ayuda">'+esc(c[2])+'</span>'+
+        '<input type="'+tipo+'"'+extra+' id="cfg-'+c[0]+'" value="'+esc(v===undefined?'':v)+'"></label></div>';
+    }).join('');
+    return '<div class="card cfg-grupo"><div class="cab"><h2>'+esc(g.t)+
+      '</h2><span class="de-que">'+esc(g.d)+'</span></div>'+
+      '<div class="form-config">'+filas+'</div></div>';
   }).join('');
+  var ct=$('cfg-contrato'); if(ct) ct.textContent = (E.config.contrato_bolsa||'—');
+  pintarPantalla();
 }
 
 function guardarConfig(){
   var cambios={};
-  CFG_VISIBLE.forEach(function(c){ var el=$('cfg-'+c[0]); if(el) cambios[c[0]]=el.value; });
-  toast('Guardando ajustes…');
+  cfgClaves().forEach(function(k){ var el=$('cfg-'+k); if(el) cambios[k]=el.value; });
+  toast('Guardando configuración…');
   sv('api_guardarConfig', cambios).then(function(r){
-    E.config=r.config; toast('Ajustes guardados · recalculando'); refrescar();
+    E.config=r.config; toast('Configuración guardada · recalculando'); refrescar();
   }).catch(function(){ toast('No se pudo guardar', true); });
 }
+
+/* ---------- pantalla: colores y tamaño de letra ----------
+   Esto se guarda en el aparato, no en la hoja: el teléfono de Sebastián
+   y la computadora pueden tener ajustes distintos. */
+function temaElegido(){ var t=cache('tema'); return t||'auto'; }
+function letraElegida(){ var l=cache('letra'); return l||'1'; }
+function esDeDia(){ var h=new Date().getHours(); return h>=6 && h<18; }
+function temaEfectivo(){
+  var t=temaElegido();
+  return t==='auto' ? (esDeDia()?'dia':'noche') : t;
+}
+function aplicarPantalla(){
+  document.documentElement.setAttribute('data-tema', temaEfectivo());
+  document.documentElement.style.setProperty('--esc', letraElegida());
+}
+function pintarPantalla(){
+  var t=temaElegido(), l=letraElegida();
+  var bt=document.querySelectorAll('#seg-tema button');
+  for(var i=0;i<bt.length;i++) bt[i].classList.toggle('activo', bt[i].getAttribute('data-tema')===t);
+  var bl=document.querySelectorAll('#seg-letra button');
+  for(var j=0;j<bl.length;j++) bl[j].classList.toggle('activo', bl[j].getAttribute('data-letra')===l);
+  var n=$('nota-tema');
+  if(n) n.textContent = t==='auto'
+    ? ('Automático: claro de 6 de la mañana a 6 de la tarde, oscuro en la noche. Ahora está en '+
+       (temaEfectivo()==='dia'?'claro':'oscuro')+'.')
+    : (t==='dia' ? 'Siempre claro, a cualquier hora.' : 'Siempre oscuro, a cualquier hora.');
+}
+function ponerTema(v){ cache('tema', v); aplicarPantalla(); pintarPantalla(); }
+function ponerLetra(v){ cache('letra', v); aplicarPantalla(); pintarPantalla(); }
 
 /* ===================== REFRESCAR Y EVENTOS ===================== */
 function refrescar(){
@@ -628,7 +685,15 @@ enlazar('#tabs-ops button', function(b){
 enlazar('#chips-rol button', function(b){
   activar('#chips-rol button', b); E.filtro=b.getAttribute('data-f'); pintarFichas();
 });
+enlazar('#seg-tema button', function(b){ ponerTema(b.getAttribute('data-tema')); });
+enlazar('#seg-letra button', function(b){ ponerLetra(b.getAttribute('data-letra')); });
 $('btn-refrescar').onclick = refrescar;
 
+/* En automático, al volver a la app se revisa si ya anocheció o amaneció. */
+document.addEventListener('visibilitychange', function(){
+  if(!document.hidden && temaElegido()==='auto') aplicarPantalla();
+});
+
+aplicarPantalla();
 arrancar();
 </script>

@@ -4,6 +4,22 @@
   <base target="_top">
   <meta charset="utf-8">
   <?!= include('css'); ?>
+  <script>
+  /* Se aplica antes de dibujar nada, para que al abrirla de día
+     no alcance a verse el fondo oscuro. */
+  (function(){
+    try{
+      var t=localStorage.getItem('cacaopro_tema');
+      var l=localStorage.getItem('cacaopro_letra');
+      t = t ? JSON.parse(t) : 'auto';
+      l = l ? JSON.parse(l) : '1';
+      var h = new Date().getHours();
+      document.documentElement.setAttribute('data-tema',
+        t==='auto' ? ((h>=6 && h<18) ? 'dia' : 'noche') : t);
+      document.documentElement.style.setProperty('--esc', l);
+    }catch(e){}
+  })();
+  </script>
 </head>
 <body>
 
@@ -11,6 +27,7 @@
   <div class="splash-logo">CacaoPro</div>
   <div class="splash-sub">Leyendo la bolsa de Nueva York…</div>
   <div class="barra-carga"><span></span></div>
+  <div class="splash-firma">Desarrollado por Elías Bajaña</div>
 </div>
 
 <header class="topbar">
@@ -18,7 +35,10 @@
     <div class="marca">CacaoPro</div>
     <div class="sub" id="top-fecha">—</div>
   </div>
-  <button class="icon-btn" id="btn-refrescar" title="Actualizar">&#x21bb;</button>
+  <div class="acciones">
+    <button class="icon-btn" id="btn-refrescar" title="Actualizar">&#x21bb;</button>
+    <button class="icon-btn" onclick="irA('v-config')" title="Configuración">&#9881;</button>
+  </div>
 </header>
 
 <main id="app">
@@ -52,7 +72,7 @@
       <div class="clima-horas" id="clima-horas"></div>
       <div class="clima-dias" id="clima-dias"></div>
       <div class="tendal" id="tendal-fila"></div>
-      <p class="nota">En Ajustes eliges con cuántas horas de anticipación quieres el aviso de lluvia y a qué correo te llega.</p>
+      <p class="nota">En Configuración, en «Tendal y clima», eliges con cuántas horas de anticipación quieres el aviso de lluvia y a qué correo te llega.</p>
     </div>
 
     <div class="grid-2">
@@ -148,7 +168,7 @@
         <label>Baldes secos por qq<input type="number" id="sim-bal-s" step="0.5"></label>
       </div>
       <div class="sim-resultado" id="sim-out">—</div>
-      <p class="nota">Cambia los números para ver hasta cuánto puedes pagar sin tocar tu ganancia. Para dejarlo fijo, usa Ajustes.</p>
+      <p class="nota">Cambia los números para ver hasta cuánto puedes pagar sin tocar tu ganancia. Para dejarlo fijo, usa Configuración.</p>
     </div>
   </section>
 
@@ -224,17 +244,63 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>Ajustes del negocio</h2></div>
-      <div id="form-config" class="form-config"></div>
-      <button class="btn-primario" onclick="guardarConfig()">Guardar ajustes</button>
+      <div class="card-head"><h2>Configuración</h2></div>
+      <p class="nota">Colores, tamaño de letra, tu ganancia por quintal, el tendal, los avisos y la base de datos.</p>
+      <button class="btn-secundario" onclick="irA('v-config')">Abrir configuración</button>
+    </div>
+    <div class="pie">CacaoPro v1.5 · ICE Nueva York · contrato <span id="pie-contrato">—</span> · noticias de Google News</div>
+  </section>
+
+  <!-- ============ CONFIGURACIÓN ============ -->
+  <section class="vista" id="v-config">
+    <div class="cfg-cab">
+      <button class="volver" onclick="irA('v-mas')" title="Volver">&#8592;</button>
+      <h1>Configuración</h1>
     </div>
 
-    <div class="card">
-      <div class="card-head"><h2>Base de datos</h2></div>
+    <div class="card cfg-grupo">
+      <div class="cab"><h2>Pantalla</h2><span class="de-que">cómo se ve, en este aparato</span></div>
+      <label style="text-transform:none;letter-spacing:0;color:var(--texto);font-weight:650;font-size:calc(12px * var(--esc))">Colores
+        <span class="ayuda" style="font-size:calc(11px * var(--esc));color:var(--tenue);font-weight:400">De día, al sol, el fondo claro se lee mucho mejor</span>
+      </label>
+      <div class="seg tres" id="seg-tema">
+        <button data-tema="auto">Automático</button>
+        <button data-tema="dia">Día</button>
+        <button data-tema="noche">Noche</button>
+      </div>
+      <label style="text-transform:none;letter-spacing:0;color:var(--texto);font-weight:650;font-size:calc(12px * var(--esc));margin-top:12px">Tamaño de letra</label>
+      <div class="seg tres" id="seg-letra">
+        <button data-letra="1">Normal</button>
+        <button data-letra="1.12">Grande</button>
+        <button data-letra="1.26">Muy grande</button>
+      </div>
+      <div class="muestra">
+        <div class="m1">Así se va a ver: $26,50 el balde</div>
+        <div class="m2">Luis Mendoza · hace 3 días · 84,5 qq en total</div>
+      </div>
+      <p class="nota" id="nota-tema">—</p>
+    </div>
+
+    <div id="cfg-grupos"></div>
+
+    <div class="guardar-fijo">
+      <button class="btn-primario" onclick="guardarConfig()">Guardar configuración</button>
+    </div>
+
+    <div class="card cfg-grupo">
+      <div class="cab"><h2>Base de datos</h2><span class="de-que">dónde queda todo guardado</span></div>
       <p class="nota">Todo se guarda en tu hoja de Google Sheets. Puedes abrirla, editarla o respaldarla cuando quieras.</p>
       <a class="btn-secundario" id="link-sheet" target="_blank">Abrir Google Sheets</a>
     </div>
-    <div class="pie">CacaoPro v1.1 · ICE Nueva York · contrato <span id="pie-contrato">—</span> · noticias de Google News</div>
+
+    <div class="card cfg-grupo">
+      <div class="cab"><h2>Acerca de</h2></div>
+      <p class="nota">CacaoPro v1.5 · precios de ICE Nueva York, contrato <span id="cfg-contrato">—</span> · clima de Open-Meteo · noticias de Google News.</p>
+      <div class="firma">
+        <div class="f1">Desarrollado por Elías Bajaña</div>
+        <div class="f2">Hecho para Sebastián · Ecuador, 2026</div>
+      </div>
+    </div>
   </section>
 
 </main>

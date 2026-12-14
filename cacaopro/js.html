@@ -54,13 +54,15 @@ function irA(id){
   var vistas = document.querySelectorAll('.vista');
   for(var i=0;i<vistas.length;i++) vistas[i].classList.toggle('activa', vistas[i].id===id);
   var tabs = document.querySelectorAll('.tabbar button');
-  for(var j=0;j<tabs.length;j++) tabs[j].classList.toggle('activo', tabs[j].getAttribute('data-v')===id);
+  var marcada = (id==='v-config') ? 'v-mas' : id;
+  for(var j=0;j<tabs.length;j++) tabs[j].classList.toggle('activo', tabs[j].getAttribute('data-v')===marcada);
   window.scrollTo(0,0);
   if(id==='v-clientes' && !E.fichas.length) cargarCRM();
   if(id==='v-acopio' && !E.ops) cargarOperaciones();
   if(id==='v-agenda') cargarRecordatorios();
   if(id==='v-mas' && !E.reporte) cargarReporte();
   if(id==='v-mercado') dibujarMercado();
+  if(id==='v-config') pintarConfig();
 }
 function abrirHoja(titulo, html){
   $('hoja-titulo').textContent=titulo;
@@ -100,7 +102,6 @@ function aplicarInicio(r, esCache){
   pintarKpisMes(r.reporte);
   pintarAgendaInicio(r.agenda||[]);
   pintarNoticias(r.noticias||[], r.clima_noticias);
-  pintarConfig();
   sparkline($('spark-ice'), (r.serie||[]).slice(-30).map(function(p){return p.cierre;}));
   $('splash').classList.add('fuera');
 }
