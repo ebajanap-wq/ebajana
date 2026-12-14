@@ -1,13 +1,13 @@
 # Cómo subir esta actualización a la app de Sebastián
 
 El código nuevo está público en GitHub. Estas son las cinco direcciones, fijas
-al commit `999186f`:
+al commit `fac7bf5`:
 
-- https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/C%C3%B3digo.gs
-- https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/Index.html
-- https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/css.html
-- https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/js.html
-- https://raw.githubusercontent.com/ebajanap-wq/ebajana/999186fe91bb4e92880ddb9b7a2b226285a6db98/cacaopro/js2.html
+- https://raw.githubusercontent.com/ebajanap-wq/ebajana/fac7bf5a55ff16060b7dab0c7ec9b259c70b6d1e/cacaopro/C%C3%B3digo.gs
+- https://raw.githubusercontent.com/ebajanap-wq/ebajana/fac7bf5a55ff16060b7dab0c7ec9b259c70b6d1e/cacaopro/Index.html
+- https://raw.githubusercontent.com/ebajanap-wq/ebajana/fac7bf5a55ff16060b7dab0c7ec9b259c70b6d1e/cacaopro/css.html
+- https://raw.githubusercontent.com/ebajanap-wq/ebajana/fac7bf5a55ff16060b7dab0c7ec9b259c70b6d1e/cacaopro/js.html
+- https://raw.githubusercontent.com/ebajanap-wq/ebajana/fac7bf5a55ff16060b7dab0c7ec9b259c70b6d1e/cacaopro/js2.html
 
 El proyecto es `1eZVjdXPmlTWZ9lGvDF6wKneCLrboyyu6Dh8VqcAShSJokGfQB8oZUSM_`
 y se abre en https://script.google.com/d/1eZVjdXPmlTWZ9lGvDF6wKneCLrboyyu6Dh8VqcAShSJokGfQB8oZUSM_/edit
