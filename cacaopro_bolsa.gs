@@ -153,18 +153,35 @@ function api_guardarPrecioManual(cierre, fechaISO, origen){
 
 /* ------------------------------------------- los precios que ve la app */
 
-/* La misma cuenta que explicó Sebastián:
+/* La cuenta que explicó Sebastián. Hasta la bolsa es común:
      bolsa − ganancia del exportador = neto
      neto ÷ quintales por tonelada   = lo que paga el exportador por quintal
-     eso − su ganancia               = techo que él puede pagar por quintal seco
-     ese techo ÷ baldes por quintal  = lo que paga por balde de baba           */
-function calcularPrecios_(ice, ganExp, qt, ganQq, baldes){
+
+   De ahí en adelante son DOS cuentas distintas, no una:
+     BABA: menos 35 de ganancia, y 7 baldes por quintal  →  185,50 el qq / 26,50 el balde
+     SECO: menos 15 de ganancia, y 4 baldes por quintal  →  205,50 el qq / 51,38 el balde
+
+   Gana menos en seco porque lo revende como está; en baba le toca secarlo,
+   con el jornal, el tiempo y el riesgo de que le llueva encima.             */
+function calcularPrecios_(ice, ganExp, qt, cfg){
+  cfg = cfg || {};
   qt = Number(qt) || 22;
-  baldes = Number(baldes) || 7;
   var neto = Number(ice) - Number(ganExp || 0);
   var ref  = neto / qt;
-  var max  = ref - Number(ganQq || 0);
-  return { neto_t:neto, ref_qq:ref, max_qq:max, balde:max / baldes };
+
+  function lado(gan, baldes){
+    gan = Number(gan) || 0;
+    baldes = Number(baldes) || 1;
+    var max = ref - gan;
+    return { ganancia_qq:gan, max_qq:max, baldes_qq:baldes, precio_balde:max / baldes };
+  }
+
+  return {
+    neto_t: neto,
+    ref_qq: ref,
+    baba: lado(cfg.ganancia_qq_baba, Number(cfg.baldes_baba_qq) || 7),
+    seco: lado(cfg.ganancia_qq_seco, Number(cfg.baldes_seco_qq) || 4)
+  };
 }
 
 /* Esto es lo que api_inicio debe devolver dentro de "precios".
@@ -174,14 +191,13 @@ function preciosDelDia_(config){
   var b = bolsaVigente_();
   if(!b) return null;   // la app muestra el aviso rojo de "no sé de qué día es"
 
-  var r = calcularPrecios_(
-    b.cierre,
-    config.ganancia_exportador_usd_t,
-    config.quintales_por_tonelada,
-    config.ganancia_qq,
-    config.baldes_por_quintal
-  );
+  var r = calcularPrecios_(b.cierre, config.ganancia_exportador_usd_t,
+                           config.quintales_por_tonelada, config);
   var r2 = function(n){ return Math.round(n * 100) / 100; };
+  var lado = function(x){
+    return { ganancia_qq: r2(x.ganancia_qq), max_qq: r2(x.max_qq),
+             baldes_qq: x.baldes_qq, precio_balde: r2(x.precio_balde) };
+  };
 
   return {
     ice_usd_t: b.cierre,
@@ -192,12 +208,31 @@ function preciosDelDia_(config){
     neto_usd_t: r2(r.neto_t),
     quintales_por_tonelada: Number(config.quintales_por_tonelada) || 22,
     precio_ref_qq: r2(r.ref_qq),
-    ganancia_qq: Number(config.ganancia_qq) || 0,
-    precio_max_pagar_qq: r2(r.max_qq),
-    baldes_por_quintal: Number(config.baldes_por_quintal) || 7,
-    precio_balde: r2(r.balde),
-    margen_esperado_qq: Number(config.ganancia_qq) || 0,
-    margen_esperado_pct: r.max_qq ? r2((Number(config.ganancia_qq) || 0) / r.max_qq * 100) : 0
+    baba: lado(r.baba),
+    seco: lado(r.seco)
+  };
+}
+
+/* Lo que se le paga de verdad por un lote.
+   La humedad NO baja el precio: baja el peso que se paga. Sebastián pesa el
+   saco, le resta ese porcentaje en libras y paga las libras que quedan.
+   Un quintal al 7% son 100 lb menos 7 lb = 93 lb pagadas.
+
+   tipo:   'baba' o 'seco'
+   unidad: 'baldes' o 'qq'
+   OJO: falta confirmarle si al 10% resta 10 libras o solo las 3 que pasan
+   del 7. Esto hace lo primero, que es lo que dijo textualmente el 14/12. */
+function totalCompra_(precios, tipo, unidad, cantidad, precioUnidad, humedad){
+  var lado   = (precios && precios[tipo]) || {};
+  var baldes = Number(lado.baldes_qq) || (tipo === 'baba' ? 7 : 4);
+  var hum    = tipo === 'seco' ? (Number(humedad) || 0) : 0;
+  var brutos = unidad === 'baldes' ? Number(cantidad) / baldes : Number(cantidad);
+  var netos  = brutos * (1 - hum / 100);
+  return {
+    quintales_brutos: brutos,
+    quintales: netos,                            // lo que entra a bodega
+    libras_descontadas: brutos * hum,
+    total: Number(cantidad) * Number(precioUnidad) * (1 - hum / 100)
   };
 }
 
