@@ -104,9 +104,12 @@ function guardarContacto(id){
   };
   if(!datos.nombre){ toast('Escribe el nombre', true); return; }
   toast('Guardando…');
-  sv('api_guardarContacto', datos).then(function(r){
-    E.fichas=r.fichas||E.fichas; cache('fichas',E.fichas); pintarFichas(); cerrarHoja(); toast('Contacto guardado');
-  }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+  return unSoloToque(botonDe(), function(){
+    return sv('api_guardarContacto', datos).then(function(r){
+      E.fichas=r.fichas||E.fichas; cache('fichas',E.fichas); pintarFichas(); cerrarHoja(); toast('Contacto guardado');
+    }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+  
+  });
 }
 
 /* ===================== COMPRAS Y VENTAS ===================== */
@@ -232,15 +235,18 @@ function guardarCompra(){
     dias_recontacto: $('k-dias').value, notas: $('k-notas').value
   };
   toast('Guardando compra…');
-  sv('api_guardarCompra', datos).then(function(r){
-    cerrarHoja(); toast('Compra registrada por '+d$(r.compra.total));
-    E.ops=null; cargarCRM(); cargarOperaciones();
-    if(E.inicio){
-      E.inicio.inventario=r.inventario; E.inicio.reporte=r.reporte;
-      pintarInventarioMini(r.inventario); pintarKpisMes(r.reporte); cache('inicio',E.inicio);
-    }
-    ofrecerGracias(datos, r.compra);
-  }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+  return unSoloToque(botonDe(), function(){
+    return sv('api_guardarCompra', datos).then(function(r){
+      cerrarHoja(); toast('Compra registrada por '+d$(r.compra.total));
+      E.ops=null; cargarCRM(); cargarOperaciones();
+      if(E.inicio){
+        E.inicio.inventario=r.inventario; E.inicio.reporte=r.reporte;
+        pintarInventarioMini(r.inventario); pintarKpisMes(r.reporte); cache('inicio',E.inicio);
+      }
+      ofrecerGracias(datos, r.compra);
+    }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+  
+  });
 }
 
 function ofrecerGracias(datos, compra){
@@ -294,17 +300,22 @@ function guardarVenta(){
   if(n2($('vt-qq').value)<=0){ toast('Pon los quintales', true); return; }
   var f=E.fichas.filter(function(x){return String(x.id)===String(sel.value);})[0]||{};
   toast('Guardando venta…');
-  sv('api_guardarVenta', {
-    contacto_id: sel.value, contacto_nombre: f.nombre||'', fecha: $('vt-fecha').value,
-    quintales: n2($('vt-qq').value), precio_qq: n2($('vt-precio').value), notas: $('vt-notas').value
-  }).then(function(r){
-    cerrarHoja(); toast('Venta registrada · utilidad '+d$(r.venta.margen_total));
-    E.ops=null; cargarOperaciones();
-    if(E.inicio){
-      E.inicio.inventario=r.inventario; E.inicio.reporte=r.reporte;
-      pintarInventarioMini(r.inventario); pintarKpisMes(r.reporte); cache('inicio',E.inicio);
-    }
-  }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+  return unSoloToque(botonDe(), function(){
+    return sv('api_guardarVenta', {
+      contacto_id: sel.value, contacto_nombre: f.nombre||'', fecha: $('vt-fecha').value,
+      quintales: n2($('vt-qq').value), precio_qq: n2($('vt-precio').value), notas: $('vt-notas').value
+    }).then(function(r){
+      cerrarHoja();
+      if(r.aviso) toast(r.aviso, true);
+      else toast('Venta registrada · utilidad '+d$(r.venta.margen_total));
+      E.ops=null; cargarOperaciones();
+      if(E.inicio){
+        E.inicio.inventario=r.inventario; E.inicio.reporte=r.reporte;
+        pintarInventarioMini(r.inventario); pintarKpisMes(r.reporte); cache('inicio',E.inicio);
+      }
+    }).catch(function(e){ toast('No se pudo guardar: '+(e&&e.message?e.message:''), true); });
+  
+  });
 }
 
 function cargarOperaciones(){
@@ -406,21 +417,40 @@ function guardarRecordatorio(){
 
 function abrirAnticipo(contactoId){
   var f=E.fichas.filter(function(x){return String(x.id)===String(contactoId);})[0]||{};
-  abrirHoja('Anticipo a '+(f.nombre||''),
-    '<p class="nota">Adelantar dinero antes de la cosecha es la herramienta más fuerte para amarrar al agricultor. Queda registrado como saldo a tu favor.</p>'+
+  var debe = n2(f.saldo_pendiente) > 0.5;
+  abrirHoja((debe ? 'Dinero con ' : 'Anticipo a ')+(f.nombre||''),
+    '<p class="nota">'+(debe
+      ? 'Aquí registras lo que le pagas de lo que le debes, y también los anticipos que le adelantas antes de la cosecha.'
+      : 'Adelantar dinero antes de la cosecha es la herramienta más fuerte para amarrar al agricultor. Queda registrado como saldo a tu favor.')+'</p>'+
+    (debe
+      ? '<div class="alerta-clima esperar" style="margin-top:10px"><div class="ic">&#9888;</div>'+
+        '<div style="flex:1"><div class="tt">Le debes '+d$(f.saldo_pendiente)+'</div>'+
+        '<div class="dd">De entregas que ya recibiste. Si ya se lo pagaste, elige '+
+        '«Pago de un saldo» para que deje de aparecer.</div></div></div>'
+      : '')+
     '<div class="form-grid" style="margin-top:10px">'+
-    '<label>Tipo<select id="a-tipo"><option value="anticipo">Anticipo entregado</option><option value="abono">Descuento o abono</option></select></label>'+
-    '<label>Monto<input id="a-monto" type="number" step="5" inputmode="decimal"></label>'+
+    '<label>Tipo<select id="a-tipo">'+
+      '<option value="anticipo">Anticipo entregado</option>'+
+      '<option value="pago_saldo"'+(debe?' selected':'')+'>Pago de un saldo</option>'+
+      '<option value="abono">Descuento o abono</option></select></label>'+
+    '<label>Monto<input id="a-monto" type="number" step="5" inputmode="decimal" value="'+
+      (debe ? n2(f.saldo_pendiente).toFixed(2) : '')+'"></label>'+
     '<label class="ancho">Nota<textarea id="a-notas" placeholder="Para jornales, insumos, etc."></textarea></label>'+
     '</div><button class="btn-primario" onclick="guardarAnticipo(\''+esc(contactoId)+'\')">Guardar</button>');
 }
 
 function guardarAnticipo(id){
   var f=E.fichas.filter(function(x){return String(x.id)===String(id);})[0]||{};
-  sv('api_guardarAnticipo', { contacto_id:id, contacto_nombre:f.nombre||'',
-    tipo:$('a-tipo').value, monto:n2($('a-monto').value), notas:$('a-notas').value })
-  .then(function(r){ E.fichas=r.fichas; cache('fichas',E.fichas); pintarFichas(); cerrarHoja(); toast('Anticipo registrado'); })
-  .catch(function(){ toast('No se pudo guardar', true); });
+  var tipo=$('a-tipo').value;
+  var dicho = tipo==='pago_saldo' ? 'Saldo pagado'
+            : (tipo==='abono' ? 'Abono registrado' : 'Anticipo registrado');
+  return unSoloToque(botonDe(), function(){
+    return sv('api_guardarAnticipo', { contacto_id:id, contacto_nombre:f.nombre||'',
+      tipo:tipo, monto:n2($('a-monto').value), notas:$('a-notas').value })
+    .then(function(r){ E.fichas=r.fichas; cache('fichas',E.fichas); pintarFichas(); cerrarHoja(); toast(dicho); })
+    .catch(function(){ toast('No se pudo guardar', true); });
+  
+  });
 }
 
 /* ===================== WHATSAPP ===================== */
@@ -668,13 +698,17 @@ var CFG_GRUPOS = [
   ]},
   { t:'Al comprar', d:'lo que la app deja puesto para no escribirlo cada vez', campos:[
     ['humedad_base','Humedad que suelen traer (%)','Solo para dejarla puesta al registrar la compra. Hoy 7','numero'],
-    ['dias_recontacto_default','Días para volver a buscar al agricultor','Ciclo normal entre cosechas','numero']
+    ['dias_recontacto_default','Días para volver a buscar al agricultor','Ciclo normal entre cosechas','numero'],
+    ['dias_recontacto_comprador','Días para volver a buscar al comprador','Lo mismo, pero para a quien le vendes','numero']
   ]},
   { t:'Tendal y clima', d:'no hay ningún aparato en el patio: es el pronóstico del sector', campos:[
     ['lugar_tendal','Sector donde está el tendal','El pronóstico se lee de este punto. Ej: Quevedo, Ecuador','texto'],
     ['alerta_lluvia_mm','Lluvia que moja el grano (mm cada 15 min)','Desde cu\u00e1nta agua cuenta como lluvia. 0,15 es llovizna; 0,5 es aguacero','numero'],
     ['alerta_lluvia_prob','Avisar si la lluvia pasa de (%)','Solo para el resumen de los pr\u00f3ximos d\u00edas y el correo','numero'],
     ['alerta_lluvia_horas','Horas de anticipación del aviso','Con cuánto tiempo quieres que te avise','numero']
+  ]},
+  { t:'Guía en video', d:'dónde están los videos que explican la aplicación', campos:[
+    ['carpeta_guias','Enlace a la carpeta de videos','Pega aquí el enlace de Drive y arriba aparece el botón para verlos','texto']
   ]},
   { t:'Avisos por correo', d:'el resumen que llega cada día', campos:[
     ['email_alertas','Correo para alertas diarias','Déjalo vacío si no quieres correos','correo'],
@@ -688,8 +722,38 @@ function cfgClaves(){
   return out;
 }
 
+/* Los catorce capítulos de la guía en video, en el orden del video.
+   El enlace de la carpeta vive en Configuración para poder cambiarlo sin
+   tocar el código. */
+var GUIAS = [
+  ['De dónde sale el precio',   'La bolsa de Nueva York, cómo se pasa de toneladas a quintales y qué se queda el exportador.'],
+  ['Baba y seco',               'Los dos cálculos: 7 baldes de baba o 4 de seco por quintal, y tu ganancia en cada uno.'],
+  ['La pantalla Hoy',           'Qué dice cada tarjeta y cuál es el máximo que puedes pagar sin perder.'],
+  ['Registrar una compra',      'Paso a paso: agricultor, unidad, precio, lo que le pagaste y el saldo.'],
+  ['El clima y el secado',      'El arco del día, cuándo entra el agua y el descuento por humedad.'],
+  ['Tus clientes y el score',   'Qué mide el score, qué es el riesgo de fuga y cuánto cuesta perder a un agricultor.'],
+  ['Las palabras del mercado',  'RSI, media de 20 días, volatilidad y pronóstico, explicadas sin tecnicismos.']
+];
+
+function pintarAyuda(){
+  var url = String(E.config.carpeta_guias||'').trim();
+  var lista = GUIAS.map(function(g, i){
+    return '<div class="guia"><span class="n">'+(i+1)+'</span>'+
+      '<div><div class="t">'+esc(g[0])+'</div><div class="d">'+esc(g[1])+'</div></div></div>';
+  }).join('');
+  return '<div class="card cfg-grupo"><div class="cab"><h2>Guía en video</h2>'+
+    '<span class="de-que">siete capítulos, uno por tema</span></div>'+
+    '<div class="guias">'+lista+'</div>'+
+    (url
+      ? '<a class="btn-primario" style="display:block;text-align:center;margin-top:12px" '+
+        'href="'+esc(url)+'" target="_blank" rel="noopener">Ver los videos</a>'
+      : '<p class="nota" style="margin-top:12px">Pega abajo, en «Guía en video», '+
+        'el enlace de la carpeta donde están los videos y aparecerá aquí el botón.</p>')+
+    '</div>';
+}
+
 function pintarConfig(){
-  $('cfg-grupos').innerHTML = CFG_GRUPOS.map(function(g){
+  $('cfg-grupos').innerHTML = pintarAyuda() + CFG_GRUPOS.map(function(g){
     var filas = g.campos.map(function(c){
       var v = E.config[c[0]];
       var tipo = c[3]==='numero' ? 'number' : (c[3]==='correo' ? 'email' : 'text');

@@ -56,7 +56,8 @@ var CONFIG_DEFAULT = [
   ['email_alertas',           '',    'Correo para el resumen diario (dejar vacío para no enviar)'],
   ['alerta_var_pct',          3,     'Variación diaria de la bolsa que dispara una alerta (%)'],
   ['nombre_negocio',          'Acopio de Cacao', 'Nombre que aparece en los mensajes de WhatsApp'],
-  ['nombre_responsable',      'Sebastián',       'Quien firma los mensajes de WhatsApp']
+  ['nombre_responsable',      'Sebastián',       'Quien firma los mensajes de WhatsApp'],
+  ['carpeta_guias',           '',    'Enlace a la carpeta con los videos de la guía']
 ];
 
 var PLANTILLAS_DEFAULT = [
@@ -242,6 +243,19 @@ function siguienteId_(nombre) {
   var max = 0;
   filas.forEach(function (f) { var n = parseInt(f.id, 10); if (!isNaN(n) && n > max) max = n; });
   return max + 1;
+}
+
+/* Pedir número y escribir la fila son dos pasos. Si entran dos guardados a la
+   vez —el teléfono y el aviso diario, o un doble toque que pasó el filtro—
+   los dos leen el mismo máximo y salen dos filas con el mismo id. El candado
+   los pone en fila; si no lo consigue en diez segundos, avisa en vez de
+   escribir encima. */
+function conCandado_(fn) {
+  var candado = LockService.getScriptLock();
+  if (!candado.tryLock(10000)) {
+    throw new Error('La aplicación está guardando otra cosa. Espera un momento y vuelve a intentar.');
+  }
+  try { return fn(); } finally { candado.releaseLock(); }
 }
 
 function hoyISO_() {
@@ -637,6 +651,11 @@ function inventario_() {
   var costoProm = qqEntra > 0 ? costo / qqEntra : 0;
   var saldos = 0;
   compras.forEach(function (c) { saldos += num_(c.saldo); });
+  // los pagos de saldo bajan la deuda (ver crm_)
+  leer_(HOJAS.ANTICIPOS).forEach(function (a) {
+    if (String(a.tipo).toLowerCase() === 'pago_saldo') saldos -= num_(a.monto);
+  });
+  if (saldos < 0) saldos = 0;
 
   return {
     qq_comprados: r2_(qqEntra),
@@ -696,10 +715,20 @@ function crm_() {
   compras.forEach(function (c) { registrar(c.contacto_id, c.fecha, num_(c.qq_seco_equiv) || num_(c.quintales), c.total, c.saldo); });
   ventas.forEach(function (v) { registrar(v.contacto_id, v.fecha, v.quintales, v.total, 0); });
 
-  var saldoAnticipos = {};
+  /* Anticipo y saldo son dos cosas distintas y se llevaban mezcladas:
+     el anticipo es plata que Sebastián adelanta antes de la cosecha; el saldo
+     es lo que quedó debiendo de una entrega que ya recibió. El saldo se
+     escribía una vez en la fila de la compra y no bajaba nunca, así que la
+     ficha del agricultor decía "Debe $200" para siempre y la agenda repetía
+     el cobro todos los días. Un tipo nuevo, pago_saldo, lo descuenta. */
+  var saldoAnticipos = {}, pagosSaldo = {};
   anticipos.forEach(function (a) {
-    var k = String(a.contacto_id);
-    var signo = String(a.tipo).toLowerCase() === 'abono' ? -1 : 1;
+    var k = String(a.contacto_id), t = String(a.tipo).toLowerCase();
+    if (t === 'pago_saldo') {
+      pagosSaldo[k] = (pagosSaldo[k] || 0) + num_(a.monto);
+      return;
+    }
+    var signo = t === 'abono' ? -1 : 1;
     saldoAnticipos[k] = (saldoAnticipos[k] || 0) + signo * num_(a.monto);
   });
 
@@ -741,7 +770,9 @@ function crm_() {
       id: c.id, rol: c.rol, nombre: c.nombre, telefono: c.telefono, sector: c.sector,
       tipo_cacao: c.tipo_cacao, hectareas: c.hectareas, notas: c.notas,
       operaciones: o.fechas.length, qq_total: r2_(o.qq), usd_total: r2_(o.usd),
-      saldo_pendiente: r2_(o.saldo), anticipo_pendiente: r2_(saldoAnticipos[String(c.id)] || 0),
+      saldo_pendiente: r2_(Math.max(0, o.saldo - (pagosSaldo[String(c.id)] || 0))),
+      saldo_entregas: r2_(o.saldo), saldo_pagado: r2_(pagosSaldo[String(c.id)] || 0),
+      anticipo_pendiente: r2_(saldoAnticipos[String(c.id)] || 0),
       ultima_operacion: ultima, dias_sin_operar: diasSin, intervalo_dias: intervalo,
       score: score, nivel: nivel, puntos: Math.round(o.qq * 10), riesgo_fuga: riesgo,
       proxima_visita: proxima, vencido: ultima ? proxima <= hoy : true
@@ -896,12 +927,6 @@ function api_inicio() {
   };
 }
 
-function api_mercado() {
-  var serie = serieMercado_(true);
-  var an = analizarMercado_(serie);
-  return { ok: true, mercado: an, precios: preciosDelDia_(an), serie: serie };
-}
-
 function api_noticias() {
   var n = noticiasMercado_(true);
   return { ok: true, noticias: n, clima: climaNoticias_(n) };
@@ -912,99 +937,110 @@ function api_crm() {
 }
 
 function api_guardarContacto(datos) {
-  var esNuevo = !datos.id;
-  if (esNuevo) {
-    datos.id = siguienteId_(HOJAS.CONTACTOS);
-    datos.fecha_registro = hoyISO_();
-    datos.estado = datos.estado || 'activo';
-    agregar_(HOJAS.CONTACTOS, datos);
-  } else {
-    var existe = leer_(HOJAS.CONTACTOS).filter(function (c) { return String(c.id) === String(datos.id); })[0];
-    if (!existe) throw new Error('No encontré ese contacto.');
-    actualizarFila_(HOJAS.CONTACTOS, existe._fila, datos);
-  }
-  return { ok: true, id: datos.id, fichas: crm_() };
-}
-
-function api_contactos() {
-  return { ok: true, contactos: leer_(HOJAS.CONTACTOS) };
+  return conCandado_(function () {
+    var esNuevo = !datos.id;
+    if (esNuevo) {
+      datos.id = siguienteId_(HOJAS.CONTACTOS);
+      datos.fecha_registro = hoyISO_();
+      datos.estado = datos.estado || 'activo';
+      agregar_(HOJAS.CONTACTOS, datos);
+    } else {
+      var existe = leer_(HOJAS.CONTACTOS).filter(function (c) { return String(c.id) === String(datos.id); })[0];
+      if (!existe) throw new Error('No encontré ese contacto.');
+      actualizarFila_(HOJAS.CONTACTOS, existe._fila, datos);
+    }
+    return { ok: true, id: datos.id, fichas: crm_() };
+    });
 }
 
 function api_guardarCompra(datos) {
-  var cfg = config_();
-  var tipo = datos.tipo === 'baba' ? 'baba' : 'seco';
-  var unidad = datos.unidad === 'baldes' ? 'baldes' : 'qq';
-  var unidades = num_(datos.unidades) || num_(datos.quintales);
-  var precioUnidad = num_(datos.precio_unidad) || num_(datos.precio_qq);
-  var qqBrutos = num_(datos.quintales_brutos) || num_(datos.quintales);
-  var qq = num_(datos.quintales) || qqBrutos;            // quintales ya netos de humedad
-  var humedad = num_(datos.humedad, num_(cfg.humedad_base, 7));
-  var total = num_(datos.total) || r2_(unidades * precioUnidad);
-  var precio = num_(datos.precio_qq) || (qq ? r2_(total / qq) : 0);
-  var pagado = datos.pagado === '' || datos.pagado === undefined ? total : num_(datos.pagado);
-
-  var fila = {
-    id: siguienteId_(HOJAS.COMPRAS),
-    fecha: datos.fecha || hoyISO_(),
-    contacto_id: datos.contacto_id,
-    contacto_nombre: datos.contacto_nombre,
-    tipo: tipo,
-    quintales: r2_(qq),
-    humedad: humedad,
-    precio_qq: r2_(precio),
-    total: r2_(total),
-    pagado: r2_(pagado),
-    saldo: r2_(total - pagado),
-    // Los 7 baldes de baba que hacen un quintal ya son el quintal que se vende,
-    // así que no hay un segundo factor de conversión.
-    qq_seco_equiv: r2_(qq),
-    calidad: datos.calidad || '',
-    notas: datos.notas || '',
-    baldes: unidad === 'baldes' ? r2_(unidades) : '',
-    precio_balde: unidad === 'baldes' ? r2_(precioUnidad) : '',
-    unidades: r2_(unidades),
-    unidad: unidad,
-    precio_unidad: r2_(precioUnidad),
-    quintales_brutos: r2_(qqBrutos),
-    libras_descontadas: num_(datos.libras_descontadas) ||
-                        librasPorHumedad_(qqBrutos, tipo === 'seco' ? humedad : 0)
-  };
-  agregar_(HOJAS.COMPRAS, fila);
-
-  // Recordatorio automático de recontacto según el ciclo del agricultor
-  var dias = num_(datos.dias_recontacto, num_(cfg.dias_recontacto_default, 15));
-  if (dias > 0 && datos.contacto_id) {
-    var objetivo = Utilities.formatDate(new Date(Date.now() + dias * 86400000), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-    agregar_(HOJAS.RECORDATORIOS, {
-      id: siguienteId_(HOJAS.RECORDATORIOS),
-      contacto_id: datos.contacto_id, contacto_nombre: datos.contacto_nombre,
-      telefono: datos.telefono || '', tipo: 'Siguiente cosecha',
-      fecha_objetivo: objetivo,
-      mensaje: 'Recontactar a ' + datos.contacto_nombre + ' (' + dias + ' días después de su entrega de ' + qq + ' qq).',
-      estado: 'pendiente', creado: hoyISO_(), completado: ''
+  return conCandado_(function () {
+    var cfg = config_();
+    var tipo = datos.tipo === 'baba' ? 'baba' : 'seco';
+    var unidad = datos.unidad === 'baldes' ? 'baldes' : 'qq';
+    var unidades = num_(datos.unidades) || num_(datos.quintales);
+    var precioUnidad = num_(datos.precio_unidad) || num_(datos.precio_qq);
+    var qqBrutos = num_(datos.quintales_brutos) || num_(datos.quintales);
+    var qq = num_(datos.quintales) || qqBrutos;            // quintales ya netos de humedad
+    var humedad = num_(datos.humedad, num_(cfg.humedad_base, 7));
+    var total = num_(datos.total) || r2_(unidades * precioUnidad);
+    var precio = num_(datos.precio_qq) || (qq ? r2_(total / qq) : 0);
+    var pagado = datos.pagado === '' || datos.pagado === undefined ? total : num_(datos.pagado);
+  
+    var fila = {
+      id: siguienteId_(HOJAS.COMPRAS),
+      fecha: datos.fecha || hoyISO_(),
+      contacto_id: datos.contacto_id,
+      contacto_nombre: datos.contacto_nombre,
+      tipo: tipo,
+      quintales: r2_(qq),
+      humedad: humedad,
+      precio_qq: r2_(precio),
+      total: r2_(total),
+      pagado: r2_(pagado),
+      saldo: r2_(total - pagado),
+      // Los 7 baldes de baba que hacen un quintal ya son el quintal que se vende,
+      // así que no hay un segundo factor de conversión.
+      qq_seco_equiv: r2_(qq),
+      calidad: datos.calidad || '',
+      notas: datos.notas || '',
+      baldes: unidad === 'baldes' ? r2_(unidades) : '',
+      precio_balde: unidad === 'baldes' ? r2_(precioUnidad) : '',
+      unidades: r2_(unidades),
+      unidad: unidad,
+      precio_unidad: r2_(precioUnidad),
+      quintales_brutos: r2_(qqBrutos),
+      libras_descontadas: num_(datos.libras_descontadas) ||
+                          librasPorHumedad_(qqBrutos, tipo === 'seco' ? humedad : 0)
+    };
+    agregar_(HOJAS.COMPRAS, fila);
+  
+    // Recordatorio automático de recontacto según el ciclo del agricultor
+    var dias = num_(datos.dias_recontacto, num_(cfg.dias_recontacto_default, 15));
+    if (dias > 0 && datos.contacto_id) {
+      var objetivo = Utilities.formatDate(new Date(Date.now() + dias * 86400000), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      agregar_(HOJAS.RECORDATORIOS, {
+        id: siguienteId_(HOJAS.RECORDATORIOS),
+        contacto_id: datos.contacto_id, contacto_nombre: datos.contacto_nombre,
+        telefono: datos.telefono || '', tipo: 'Siguiente cosecha',
+        fecha_objetivo: objetivo,
+        mensaje: 'Recontactar a ' + datos.contacto_nombre + ' (' + dias + ' días después de su entrega de ' + qq + ' qq).',
+        estado: 'pendiente', creado: hoyISO_(), completado: ''
+      });
+    }
+    return { ok: true, compra: fila, inventario: inventario_(), reporte: rentabilidad_() };
     });
-  }
-  return { ok: true, compra: fila, inventario: inventario_(), reporte: rentabilidad_() };
 }
 
 function api_guardarVenta(datos) {
-  var inv = inventario_();
-  var qq = num_(datos.quintales);
-  var precio = num_(datos.precio_qq);
-  var total = r2_(qq * precio);
-  var costoQq = num_(datos.costo_qq, inv.costo_promedio_qq);
-  var margen = r2_(total - qq * costoQq);
-  var fila = {
-    id: siguienteId_(HOJAS.VENTAS),
-    fecha: datos.fecha || hoyISO_(),
-    contacto_id: datos.contacto_id, contacto_nombre: datos.contacto_nombre,
-    quintales: qq, precio_qq: precio, total: total,
-    costo_qq: r2_(costoQq), margen_total: margen,
-    margen_pct: total > 0 ? r2_((margen / total) * 100) : 0,
-    notas: datos.notas || ''
-  };
-  agregar_(HOJAS.VENTAS, fila);
-  return { ok: true, venta: fila, inventario: inventario_(), reporte: rentabilidad_() };
+  return conCandado_(function () {
+    var inv = inventario_();
+    var qq = num_(datos.quintales);
+    var precio = num_(datos.precio_qq);
+    /* No se bloquea —puede estar registrando en desorden— pero sí se avisa:
+       un stock en negativo casi siempre es un cero de más al teclear. */
+    var sobra = r2_(qq - num_(inv.stock_qq));
+    var total = r2_(qq * precio);
+    var costoQq = num_(datos.costo_qq, inv.costo_promedio_qq);
+    var margen = r2_(total - qq * costoQq);
+    var fila = {
+      id: siguienteId_(HOJAS.VENTAS),
+      fecha: datos.fecha || hoyISO_(),
+      contacto_id: datos.contacto_id, contacto_nombre: datos.contacto_nombre,
+      quintales: qq, precio_qq: precio, total: total,
+      costo_qq: r2_(costoQq), margen_total: margen,
+      margen_pct: total > 0 ? r2_((margen / total) * 100) : 0,
+      notas: datos.notas || ''
+    };
+    agregar_(HOJAS.VENTAS, fila);
+    return {
+      ok: true, venta: fila, inventario: inventario_(), reporte: rentabilidad_(),
+      aviso: sobra > 0.01
+        ? 'Vendiste ' + r2_(sobra) + ' qq más de los que tenías en bodega. ' +
+          'Revisa la cantidad o si te falta registrar una compra.'
+        : ''
+    };
+    });
 }
 
 /* Las compras guardadas antes del cambio de modelo no traen unidad, unidades ni
@@ -1056,14 +1092,16 @@ function api_completarRecordatorio(id) {
 }
 
 function api_guardarAnticipo(datos) {
-  var fila = {
-    id: siguienteId_(HOJAS.ANTICIPOS),
-    fecha: datos.fecha || hoyISO_(),
-    contacto_id: datos.contacto_id, contacto_nombre: datos.contacto_nombre,
-    tipo: datos.tipo || 'anticipo', monto: num_(datos.monto), notas: datos.notas || ''
-  };
-  agregar_(HOJAS.ANTICIPOS, fila);
-  return { ok: true, anticipo: fila, fichas: crm_() };
+  return conCandado_(function () {
+    var fila = {
+      id: siguienteId_(HOJAS.ANTICIPOS),
+      fecha: datos.fecha || hoyISO_(),
+      contacto_id: datos.contacto_id, contacto_nombre: datos.contacto_nombre,
+      tipo: datos.tipo || 'anticipo', monto: num_(datos.monto), notas: datos.notas || ''
+    };
+    agregar_(HOJAS.ANTICIPOS, fila);
+    return { ok: true, anticipo: fila, fichas: crm_() };
+    });
 }
 
 function api_plantillas() {
@@ -1078,10 +1116,6 @@ function api_guardarPlantilla(datos) {
   datos.id = siguienteId_(HOJAS.PLANTILLAS);
   agregar_(HOJAS.PLANTILLAS, datos);
   return { ok: true, plantillas: leer_(HOJAS.PLANTILLAS) };
-}
-
-function api_config() {
-  return { ok: true, config: config_(), filas: leer_(HOJAS.CONFIG) };
 }
 
 function api_guardarConfig(cambios) {
