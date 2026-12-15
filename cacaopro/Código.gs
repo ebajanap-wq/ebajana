@@ -46,6 +46,7 @@ var CONFIG_DEFAULT = [
   ['lugar_tendal',            'Quevedo, Ecuador', 'Sector del que se lee el clima del tendal'],
   ['clima_lat',               '',    'Latitud del tendal (la app la completa sola desde el sector)'],
   ['clima_lon',               '',    'Longitud del tendal (la app la completa sola desde el sector)'],
+  ['alerta_lluvia_mm',        '0.15','Lluvia que cuenta como mojar el grano (mm cada 15 min)'],
   ['alerta_lluvia_prob',      60,    'Probabilidad de lluvia que dispara el aviso de recoger (%)'],
   ['alerta_lluvia_horas',     3,     'Con cuántas horas de anticipación avisar'],
   ['humedad_base',            7,     'Humedad que suelen traer los sacos (%), solo para dejarla puesta'],
@@ -1089,7 +1090,10 @@ function api_guardarConfig(cambios) {
 
   // Si cambiaron el sector del tendal, las coordenadas guardadas ya no sirven:
   // se borran para que la proxima lectura del clima vuelva a ubicarlo.
-  if (cambios.hasOwnProperty('lugar_tendal')) {
+  // Salvo que en la misma llamada vengan coordenadas: eso es el mapa, que ya
+  // sabe el punto exacto y no hay nada que volver a buscar.
+  if (cambios.hasOwnProperty('lugar_tendal') &&
+      !cambios.hasOwnProperty('clima_lat') && !cambios.hasOwnProperty('clima_lon')) {
     var antes = String(config_().lugar_tendal || '').trim();
     if (String(cambios.lugar_tendal || '').trim() !== antes) {
       cambios.clima_lat = '';
@@ -1186,10 +1190,12 @@ function api_clima() {
   var c = coordenadasTendal_(cfg);
   var url = 'https://api.open-meteo.com/v1/forecast' +
     '?latitude=' + c.lat + '&longitude=' + c.lon +
-    '&current=temperature_2m,relative_humidity_2m,wind_speed_10m,cloud_cover' +
+    '&current=temperature_2m,relative_humidity_2m,wind_speed_10m,cloud_cover,precipitation,is_day' +
+    '&minutely_15=precipitation,precipitation_probability' +
     '&hourly=relative_humidity_2m,precipitation_probability,precipitation' +
-    '&daily=sunshine_duration,temperature_2m_max,precipitation_probability_max,precipitation_sum,wind_speed_10m_max' +
-    '&timezone=auto&forecast_days=6';
+    '&daily=sunrise,sunset,daylight_duration,sunshine_duration,temperature_2m_max,' +
+            'relative_humidity_2m_mean,precipitation_probability_max,precipitation_sum,wind_speed_10m_max' +
+    '&timezone=auto&forecast_days=6&forecast_minutely_15=96';
 
   var j;
   try {
@@ -1223,25 +1229,18 @@ function api_clima() {
     });
   }
 
-  // Humedad media de cada día, sacada de las horas
-  var humPorDia = {};
-  for (var m = 0; m < tiempos.length; m++) {
-    var dia = String(tiempos[m]).slice(0, 10);
-    if (!humPorDia[dia]) humPorDia[dia] = { suma: 0, n: 0 };
-    humPorDia[dia].suma += num_((hh.relative_humidity_2m || [])[m]);
-    humPorDia[dia].n++;
-  }
-
   var hoy = hoyISO_();
   var dias = (dd.time || []).map(function (f, idx) {
-    var h = humPorDia[f] || { suma: 0, n: 1 };
     var fecha = new Date(String(f) + 'T12:00:00');
     return {
       fecha: f,
       dia: f === hoy ? 'Hoy' : DIAS_SEMANA[fecha.getDay()],
+      sale: String((dd.sunrise || [])[idx] || ''),
+      pone: String((dd.sunset || [])[idx] || ''),
+      horas_luz: r2_(num_((dd.daylight_duration || [])[idx]) / 3600),
       horas_sol: r2_(num_((dd.sunshine_duration || [])[idx]) / 3600),
       temp_max: r2_(num_((dd.temperature_2m_max || [])[idx])),
-      humedad_media: Math.round(h.suma / (h.n || 1)),
+      humedad_media: Math.round(num_((dd.relative_humidity_2m_mean || [])[idx])),
       viento: r2_(num_((dd.wind_speed_10m_max || [])[idx])),
       lluvia_prob: num_((dd.precipitation_probability_max || [])[idx]),
       lluvia_mm: r2_(num_((dd.precipitation_sum || [])[idx]))
@@ -1251,15 +1250,74 @@ function api_clima() {
   var salida = {
     ok: true,
     lugar: String(cfg.lugar_tendal || ''),
+    lat: c.lat,
+    lon: c.lon,
+    desfase: num_(j.utc_offset_seconds),
     ahora: {
       temp: r2_(num_(cur.temperature_2m)),
       humedad: Math.round(num_(cur.relative_humidity_2m)),
       viento: r2_(num_(cur.wind_speed_10m)),
-      nubosidad: Math.round(num_(cur.cloud_cover))
+      nubosidad: Math.round(num_(cur.cloud_cover)),
+      lluvia_mm: r2_(num_(cur.precipitation)),
+      es_dia: num_(cur.is_day) === 1,
+      marca: String(cur.time || '')
     },
+    sol: {
+      sale: (dias[0] || {}).sale || '',
+      pone: (dias[0] || {}).pone || ''
+    },
+    agua: aguaQueViene_(j.minutely_15 || {}, num_(cfg.alerta_lluvia_mm) || 0.15),
     horas: horas,
     dias: dias
   };
   cache.put('clima_tendal', JSON.stringify(salida), 1800);
   return salida;
 }
+
+/* Lee el pronóstico de cuarto de hora y dice cuándo entra el agua y cuándo escampa.
+
+   Esto reemplaza al "% de probabilidad de lluvia" como disparador. En la costa
+   ecuatoriana, en invierno, esa probabilidad marca 100 todos los días durante
+   meses: no distingue una llovizna de un aguacero y acostumbra a no hacerle caso.
+   Los milímetros sí distinguen, y el paso de 15 minutos dice a qué hora. */
+function aguaQueViene_(m, umbral) {
+  var t = m.time || [], mm = m.precipitation || [], pb = m.precipitation_probability || [];
+  var r = { lloviendo: false, entra: '', para: '', mm: 0, prob: 0, umbral: umbral };
+  if (!t.length) return r;
+
+  r.lloviendo = num_(mm[0]) >= umbral;
+  var i = 0;
+  if (r.lloviendo) {
+    while (i < t.length && num_(mm[i]) >= umbral) i++;
+    r.para = i < t.length ? String(t[i]) : '';
+    for (var k = 0; k < i; k++) { r.mm += num_(mm[k]); r.prob = Math.max(r.prob, num_(pb[k])); }
+  } else {
+    while (i < t.length && num_(mm[i]) < umbral) i++;
+    if (i < t.length) {
+      r.entra = String(t[i]);
+      var j2 = i;
+      while (j2 < t.length && num_(mm[j2]) >= umbral) j2++;
+      r.para = j2 < t.length ? String(t[j2]) : '';
+      for (var n = i; n < j2; n++) { r.mm += num_(mm[n]); r.prob = Math.max(r.prob, num_(pb[n])); }
+    }
+  }
+  r.mm = r2_(r.mm);
+  return r;
+}
+
+/** Guarda el punto exacto que el usuario marcó en el mapa. */
+function api_ubicarTendal(lat, lon, nombre) {
+  var la = num_(lat), lo = num_(lon);
+  if (!(la >= -90 && la <= 90) || !(lo >= -180 && lo <= 180) || (la === 0 && lo === 0)) {
+    return { ok: false, error: 'Ese punto no es válido.' };
+  }
+  var cambios = { clima_lat: r4_(la), clima_lon: r4_(lo) };
+  if (nombre !== undefined && nombre !== null && String(nombre).trim()) {
+    cambios.lugar_tendal = String(nombre).trim();
+  }
+  api_guardarConfig(cambios);
+  CacheService.getScriptCache().remove('clima_tendal');
+  return { ok: true, clima: api_clima() };
+}
+
+function r4_(v) { return Math.round(num_(v) * 10000) / 10000; }

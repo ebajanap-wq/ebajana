@@ -297,6 +297,27 @@ function noticiaHTML(n){
 /* ===================== CLIMA Y SECADO EN TENDAL ===================== */
 /* Indice de secado de 0 a 100 para cacao tendido al sol: pesa horas de sol,
    humedad, calor y viento, y castiga la lluvia esperada. No aplica a secadora. */
+/* ---------- el reloj del tendal ----------
+   El servidor guarda el pronóstico media hora en caché, así que no puede
+   devolver "faltan 45 minutos": para cuando llega ya no son 45. Devuelve las
+   horas tal cual las da Open-Meteo, en hora del tendal, y aquí se convierten
+   a milisegundos con el desfase horario del sitio. Así la cuenta regresiva es
+   correcta aunque el teléfono esté en otro huso. */
+function msDelTendal(iso, desfase){
+  if(!iso) return 0;
+  var p = String(iso).split(/[-T:]/);
+  if(p.length < 5) return 0;
+  return Date.UTC(+p[0], +p[1]-1, +p[2], +p[3], +p[4]) - n2(desfase)*1000;
+}
+function faltan(ms){ return Math.round((ms - Date.now())/60000); }
+function enMinutos(m){
+  if(m <= 0) return 'ya';
+  if(m < 60) return m + ' min';
+  var h = Math.floor(m/60), r = m%60;
+  return r ? h + ' h ' + r + ' min' : h + ' h';
+}
+function soloHora(iso){ return String(iso||'').slice(11,16); }
+
 function indiceSecado(d){
   if(!d) return 0;
   var sol  = Math.min(1, n2(d.horas_sol)/8);
@@ -320,23 +341,46 @@ function qqTendal(){
   return E.tendal;
 }
 function ponerTendal(v){ E.tendal=n2(v); cache('tendal', E.tendal); pintarClima(); }
-function horasHastaLluvia(c){
+/* Horas que faltan para que entre el agua.
+
+   Antes esto miraba el "% de probabilidad de lluvia" por hora. En invierno, en
+   la costa, ese número marca 100 todos los días: la alerta saltaba siempre y
+   dejaba de significar algo. Ahora manda el pronóstico de cuarto de hora, que
+   dice a qué hora empieza y cuántos milímetros caen. */
+function minutosHastaLluvia(c){
+  var ag = c.agua || {};
+  if(ag.lloviendo) return 0;
+  if(ag.entra){
+    var m = faltan(msDelTendal(ag.entra, n2(c.desfase)));
+    return m > 0 ? m : -1;          // si ya pasó, el dato está viejo
+  }
+  if(ag.umbral !== undefined) return -1;   // hay dato de 15 min y dice que no llueve
+  // sin pronóstico de cuarto de hora: se vuelve al de cada hora
   var umbral = n2(E.config.alerta_lluvia_prob)||60, h=c.horas||[];
-  for(var i=0;i<h.length;i++) if(n2(h[i].lluvia_prob)>=umbral) return i;
+  for(var i=0;i<h.length;i++) if(n2(h[i].lluvia_prob)>=umbral && n2(h[i].lluvia_mm)>0) return i*60;
   return -1;
+}
+function horasHastaLluvia(c){
+  var m = minutosHastaLluvia(c);
+  return m < 0 ? -1 : Math.floor(m/60);
 }
 function enCuanto(h){ return h===0 ? 'dentro de esta hora' : (h===1 ? 'en una hora' : 'en unas '+h+' horas'); }
 
 function calcularAlertaClima(c){
   var qq=qqTendal(), aviso=n2(E.config.alerta_lluvia_horas)||3;
-  var cuando=horasHastaLluvia(c), horas=c.horas||[];
+  var min=minutosHastaLluvia(c), cuando=min<0?-1:Math.floor(min/60);
+  var ag=c.agua||{}, mm=n2(ag.mm)>0 ? ' (unos '+num(ag.mm,1)+' mm)' : '';
   var idx=indiceSecado((c.dias||[])[0]);
+  if(qq>0 && ag.lloviendo) return { tipo:'recoger', ic:'&#9888;', accion:true,
+    tt:'Está lloviendo sobre el tendal',
+    dd:'Tienes '+num(qq,1)+' qq al sol'+mm+'. '+
+       (ag.para ? 'Escampa cerca de las '+soloHora(ag.para)+'.' : 'Hoy no escampa.') };
   if(qq>0 && cuando>=0 && cuando<=aviso) return { tipo:'recoger', ic:'&#9888;', accion:true,
     tt:'Recoge el cacao del tendal',
-    dd:'Llueve '+enCuanto(cuando)+' ('+num(horas[cuando].lluvia_prob,0)+'% de probabilidad) y tienes '+num(qq,1)+' qq tendidos.' };
+    dd:'El agua entra en '+enMinutos(min)+mm+' y tienes '+num(qq,1)+' qq tendidos.' };
   if(qq>0 && cuando>=0) return { tipo:'esperar', ic:'&#9201;',
     tt:'Aprovecha antes de la lluvia',
-    dd:'El agua entra '+enCuanto(cuando)+'. Voltea el grano ahora y ten listos los plásticos.' };
+    dd:'El agua entra en '+enMinutos(min)+'. Voltea el grano ahora y ten listos los plásticos.' };
   if(qq>0 && idx>=50) return { tipo:'tender', ic:'&#9728;',
     tt:'Buen secado hoy',
     dd:'Sin lluvia a la vista para tus '+num(qq,1)+' qq. Voltea cada dos horas para que seque parejo.' };
@@ -375,6 +419,8 @@ function pintarClima(){
       (a.accion ? '<button class="btn-mini" style="margin-top:9px" onclick="ponerTendal(0)">Ya lo recogí</button>' : '')+
     '</div></div>';
 
+  pintarArco(c);
+
   var n=c.ahora||{};
   $('clima-ahora').innerHTML =
     '<div><span class="mini">Ahora</span><div class="v">'+num(n.temp,0)+'°</div></div>'+
@@ -389,10 +435,15 @@ function pintarClima(){
     '<div class="secado-fila"><span style="color:'+est.col+';font-weight:650">'+esc(est.txt)+'</span>'+
     '<span style="color:var(--tenue)">'+num(hoy.horas_sol,0)+' h de sol · '+num(hoy.lluvia_mm,1)+' mm de lluvia</span></div>';
 
+  /* Lo grande es el agua que cae, no la probabilidad: en invierno la
+     probabilidad marca 100 toda la semana y no dice nada. */
+  var umbMM = n2(E.config.alerta_lluvia_mm)||0.15;
   $('clima-horas').innerHTML = (c.horas||[]).slice(0,10).map(function(h){
-    return '<div class="hora'+(n2(h.lluvia_prob)>=50?' mojada':'')+'">'+
-      '<div class="h">'+esc(h.hora)+'</div><div class="p">'+num(h.lluvia_prob,0)+'%</div>'+
-      '<div class="mm">'+(n2(h.lluvia_mm)>0 ? num(h.lluvia_mm,1)+' mm' : '')+'</div></div>';
+    var mm = n2(h.lluvia_mm);
+    return '<div class="hora'+(mm >= umbMM*4 ? ' mojada':'')+'">'+
+      '<div class="h">'+esc(h.hora)+'</div>'+
+      '<div class="p">'+(mm>0 ? num(mm,1) : '—')+'</div>'+
+      '<div class="mm">'+(mm>0 ? 'mm' : '')+'</div></div>';
   }).join('');
 
   $('clima-dias').innerHTML = (c.dias||[]).map(function(d){
@@ -407,6 +458,123 @@ function pintarClima(){
     '<div style="font-size:11px;color:var(--tenue);margin-top:2px">'+
     (qq>0 ? 'Te aviso si entra lluvia' : 'Anótalo y te aviso si entra lluvia')+'</div></div>'+
     '<button class="btn-mini" onclick="abrirTendal()">Cambiar</button>';
+}
+
+/* Dibuja el semicírculo del día y arranca la cuenta regresiva. */
+var RELOJ_CLIMA = null;
+
+function pintarArco(c){
+  var d = n2(c.desfase);
+  var sale = msDelTendal((c.sol||{}).sale, d);
+  var pone = msDelTendal((c.sol||{}).pone, d);
+  if(!sale || !pone || pone <= sale){ $('clima-arco').innerHTML=''; $('clima-relojes').innerHTML=''; return; }
+
+  var ag = c.agua || {};
+  var entra = msDelTendal(ag.entra, d);
+  var para  = msDelTendal(ag.para,  d);
+  if(entra && entra < Date.now()) entra = 0;    // dato viejo: ya pasó esa hora
+  // el amanecer que viene: si ya anocheció, el de mañana
+  var proxSale = msDelTendal(((c.dias||[])[1]||{}).sale, d) || (sale + 86400000);
+
+  var R = 100, CX = 120, CY = 118, LARGO = Math.PI * R;
+  var punto = function(f){
+    var a = Math.PI * (1 - Math.max(0, Math.min(1, f)));
+    return [CX + R*Math.cos(a), CY - R*Math.sin(a)];
+  };
+  var tramo = function(a, b, color, ancho){
+    a = Math.max(0, Math.min(1, a)); b = Math.max(0, Math.min(1, b));
+    if(b - a < 0.002) return '';
+    return '<path d="M20,'+CY+' A'+R+','+R+' 0 0 1 '+(CX+R)+','+CY+'" fill="none" '+
+      'stroke="'+color+'" stroke-width="'+ancho+'" stroke-linecap="round" '+
+      'stroke-dasharray="'+((b-a)*LARGO).toFixed(2)+' 2000" '+
+      'stroke-dashoffset="'+(-a*LARGO).toFixed(2)+'"/>';
+  };
+  var frac = function(ms){ return (ms - sale) / (pone - sale); };
+
+  var hoy = Date.now();
+  var fAhora = Math.max(0, Math.min(1, frac(hoy)));
+  var deDia  = hoy >= sale && hoy <= pone;
+
+  // de cuándo a cuándo se moja, dentro de la franja de luz
+  var fLluviaA = 1, fLluviaB = 1;
+  if(ag.lloviendo){ fLluviaA = fAhora; fLluviaB = para ? frac(para) : 1; }
+  else if(entra && entra < pone){ fLluviaA = frac(entra); fLluviaB = para ? frac(para) : 1; }
+  fLluviaA = Math.max(0, Math.min(1, fLluviaA));
+  fLluviaB = Math.max(fLluviaA, Math.min(1, fLluviaB));
+
+  var finSeco = Math.min(fLluviaA, 1);
+  var p = punto(fAhora);
+
+  var svg = '<svg viewBox="0 0 240 134" aria-hidden="true">'+
+    tramo(0, 1, 'var(--linea)', 13) +
+    tramo(0, fAhora, 'var(--cacao)', 13) +
+    (deDia ? tramo(fAhora, finSeco, 'var(--oro)', 13) : '') +
+    tramo(fLluviaA, fLluviaB, 'var(--azul)', 13) +
+    (deDia ? '<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="7.5" '+
+             'fill="var(--oro)" stroke="var(--bg)" stroke-width="3"/>' : '') +
+    '</svg>';
+
+  $('clima-arco').innerHTML =
+    '<div class="arco">'+svg+
+      '<div class="centro"><div class="g" id="arco-grande">—</div>'+
+      '<div class="p" id="arco-pie">—</div></div></div>'+
+    '<div class="arco-pies"><span>Amanece '+esc(soloHora((c.sol||{}).sale))+'</span>'+
+      '<span>Anochece '+esc(soloHora((c.sol||{}).pone))+'</span></div>';
+
+  $('clima-relojes').innerHTML =
+    '<div class="reloj seco" id="rj-luz"><span class="mini" id="rl-luz-tt">Luz que queda</span>'+
+      '<div class="v" id="rl-luz">—</div></div>'+
+    '<div class="reloj'+(entra||ag.lloviendo?' agua':'')+'" id="rj-agua">'+
+      '<span class="mini" id="rl-agua-tt">El agua</span>'+
+      '<div class="v" id="rl-agua">—</div></div>';
+
+  var tic = function(){
+    if(!$('rl-luz')) { clearInterval(RELOJ_CLIMA); RELOJ_CLIMA=null; return; }
+    var ahora = Date.now();
+    var minLuz = faltan(pone), minSol = faltan(entra && entra < pone ? entra : pone);
+
+    if(ahora < sale || minLuz <= 0){
+      var prox = ahora < sale ? sale : proxSale;
+      $('rl-luz-tt').textContent = 'Amanece en';
+      $('rl-luz').textContent = enMinutos(faltan(prox));
+      $('rj-luz').className = 'reloj noche';
+      $('arco-grande').textContent = minLuz <= 0 ? 'Se acabó el sol' : enMinutos(faltan(prox));
+      $('arco-pie').textContent = minLuz <= 0
+        ? 'recoge el grano del tendal'
+        : 'para que amanezca';
+    } else {
+      $('rl-luz-tt').textContent = 'Luz que queda';
+      $('rl-luz').textContent = enMinutos(minLuz);
+      $('rj-luz').className = 'reloj seco';
+      if(ag.lloviendo){
+        $('arco-grande').textContent = 'Está lloviendo';
+        $('arco-pie').textContent = para ? ('escampa cerca de las ' + soloHora(ag.para)) : 'no escampa hoy';
+      } else {
+        $('arco-grande').textContent = enMinutos(Math.max(0, minSol));
+        $('arco-pie').textContent = (entra && entra < pone)
+          ? 'de sol antes de que entre el agua'
+          : 'de sol por delante';
+      }
+    }
+
+    var tt = $('rl-agua-tt'), vv = $('rl-agua');
+    if(ag.lloviendo && (!para || faltan(para) > 0)){
+      tt.textContent = 'Escampa en';
+      vv.textContent = para ? enMinutos(faltan(para)) : 'sigue lloviendo';
+      $('rj-agua').className = 'reloj agua';
+    } else if(entra){
+      tt.textContent = 'El agua entra en';
+      vv.textContent = enMinutos(faltan(entra)) + ' \u00b7 ' + num(ag.mm,1) + ' mm';
+      $('rj-agua').className = 'reloj agua';
+    } else {
+      tt.textContent = 'El agua';
+      vv.textContent = 'sin agua a la vista';
+      $('rj-agua').className = 'reloj';
+    }
+  };
+  if(RELOJ_CLIMA) clearInterval(RELOJ_CLIMA);
+  tic();
+  RELOJ_CLIMA = setInterval(tic, 15000);
 }
 
 function abrirTendal(){

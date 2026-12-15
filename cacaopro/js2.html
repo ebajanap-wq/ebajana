@@ -560,6 +560,97 @@ function guardarPlantilla(id){
 
 /* Cada grupo: título, de qué trata, y sus campos.
    Campo: [clave, etiqueta, ayuda, tipo]. El tipo decide el teclado del teléfono. */
+/* ===================== MAPA DEL TENDAL =====================
+
+   El GPS del teléfono no siempre está disponible: la app vive dentro de un
+   marco de Google y el navegador puede negar el permiso sin preguntar. Por eso
+   el mapa manda y el GPS es solo un atajo. Se arrastra el mapa hasta que la
+   chincheta quede sobre el tendal; no hay que escribir ningún nombre.
+
+   Leaflet y las fichas del mapa son de OpenStreetMap: no piden clave ni cuenta,
+   igual que el pronóstico. */
+
+var MAPA = null, MAPA_LISTO = null;
+
+function cargarLeaflet(){
+  if(window.L) return Promise.resolve();
+  if(MAPA_LISTO) return MAPA_LISTO;
+  MAPA_LISTO = new Promise(function(ok, mal){
+    var css=document.createElement('link');
+    css.rel='stylesheet'; css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(css);
+    var js=document.createElement('script');
+    js.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    js.onload=function(){ ok(); };
+    js.onerror=function(){ MAPA_LISTO=null; mal(new Error('mapa')); };
+    document.head.appendChild(js);
+  });
+  return MAPA_LISTO;
+}
+
+function abrirMapaTendal(){
+  var c = E.clima || {};
+  var la = n2(c.lat) || -1.0225, lo = n2(c.lon) || -79.4604;
+  abrirHoja('\u00bfD\u00f3nde est\u00e1 tu tendal?',
+    '<p class="nota">Mueve el mapa hasta que la chincheta quede sobre tu patio de secado. '+
+    'De ese punto exacto se lee el pron\u00f3stico.</p>'+
+    '<div class="mapa-caja"><div id="mapa-tendal"></div>'+
+      '<div class="mapa-cruz"><b></b><i></i></div></div>'+
+    '<div class="mapa-coords"><span>Punto marcado: <b id="mp-xy">'+
+      la.toFixed(4)+', '+lo.toFixed(4)+'</b></span>'+
+      '<button class="btn-mini" onclick="miUbicacion()">Usar mi ubicaci\u00f3n</button></div>'+
+    '<label style="margin-top:12px">C\u00f3mo le dices a este sitio'+
+      '<input id="mp-nombre" type="text" maxlength="60" value="'+esc(c.lugar||'Mi tendal')+'"></label>'+
+    '<button class="btn-primario" style="margin-top:12px" onclick="guardarMapaTendal()">Guardar este punto</button>'+
+    '<div id="mp-aviso" class="nota" style="margin-top:8px"></div>');
+
+  cargarLeaflet().then(function(){
+    MAPA = L.map('mapa-tendal', { zoomControl:true, attributionControl:true })
+            .setView([la, lo], 15);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap'
+    }).addTo(MAPA);
+    MAPA.on('move', function(){
+      var p = MAPA.getCenter();
+      $('mp-xy').textContent = p.lat.toFixed(4) + ', ' + p.lng.toFixed(4);
+    });
+    setTimeout(function(){ if(MAPA) MAPA.invalidateSize(); }, 220);
+  }).catch(function(){
+    var a=$('mp-aviso'); if(a) a.innerHTML = 'No pude cargar el mapa (\u00bfsin internet?). '+
+      'Puedes escribir el sector en Configuraci\u00f3n \u2192 Tendal y clima.';
+  });
+}
+
+function miUbicacion(){
+  if(!navigator.geolocation){
+    $('mp-aviso').textContent = 'Este tel\u00e9fono no da la ubicaci\u00f3n. Mueve el mapa a mano.';
+    return;
+  }
+  $('mp-aviso').textContent = 'Buscando tu ubicaci\u00f3n\u2026';
+  navigator.geolocation.getCurrentPosition(function(p){
+    $('mp-aviso').textContent = 'Listo: el mapa est\u00e1 en donde est\u00e1s parado.';
+    if(MAPA) MAPA.setView([p.coords.latitude, p.coords.longitude], 17);
+  }, function(){
+    $('mp-aviso').textContent = 'No me dieron permiso para la ubicaci\u00f3n. '+
+      'Mueve el mapa a mano hasta tu tendal: funciona igual.';
+  }, { enableHighAccuracy:true, timeout:10000, maximumAge:60000 });
+}
+
+function guardarMapaTendal(){
+  if(!MAPA){ toast('El mapa todav\u00eda no carga', true); return; }
+  var p = MAPA.getCenter(), nombre = ($('mp-nombre').value||'').trim();
+  $('mp-aviso').textContent = 'Guardando y pidiendo el pron\u00f3stico de ese punto\u2026';
+  sv('api_ubicarTendal', p.lat, p.lng, nombre).then(function(r){
+    if(!r || !r.ok){ toast((r&&r.error)||'No pude guardar el punto', true); return; }
+    if(r.clima && r.clima.ok){ E.clima=r.clima; cache('clima', r.clima); pintarClima(); }
+    if(E.config){ E.config.clima_lat=p.lat; E.config.clima_lon=p.lng;
+                  if(nombre) E.config.lugar_tendal=nombre; }
+    MAPA.remove(); MAPA=null;
+    cerrarHoja();
+    toast('Tendal marcado: ' + (nombre || p.lat.toFixed(3)+', '+p.lng.toFixed(3)));
+  }).catch(function(){ toast('No pude guardar el punto', true); });
+}
+
 var CFG_GRUPOS = [
   { t:'Tu negocio', d:'cómo te identificas en los mensajes', campos:[
     ['nombre_negocio','Nombre del negocio','Aparece en los mensajes de WhatsApp','texto'],
@@ -581,7 +672,8 @@ var CFG_GRUPOS = [
   ]},
   { t:'Tendal y clima', d:'no hay ningún aparato en el patio: es el pronóstico del sector', campos:[
     ['lugar_tendal','Sector donde está el tendal','El pronóstico se lee de este punto. Ej: Quevedo, Ecuador','texto'],
-    ['alerta_lluvia_prob','Avisar si la lluvia pasa de (%)','Probabilidad que dispara el aviso de recoger','numero'],
+    ['alerta_lluvia_mm','Lluvia que moja el grano (mm cada 15 min)','Desde cu\u00e1nta agua cuenta como lluvia. 0,15 es llovizna; 0,5 es aguacero','numero'],
+    ['alerta_lluvia_prob','Avisar si la lluvia pasa de (%)','Solo para el resumen de los pr\u00f3ximos d\u00edas y el correo','numero'],
     ['alerta_lluvia_horas','Horas de anticipación del aviso','Con cuánto tiempo quieres que te avise','numero']
   ]},
   { t:'Avisos por correo', d:'el resumen que llega cada día', campos:[
