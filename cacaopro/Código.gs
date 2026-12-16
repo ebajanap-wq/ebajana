@@ -56,6 +56,8 @@ var CONFIG_DEFAULT = [
   ['email_alertas',           '',    'Correo para el resumen diario (dejar vacío para no enviar)'],
   ['alerta_var_pct',          3,     'Variación diaria de la bolsa que dispara una alerta (%)'],
   ['nombre_negocio',          'Acopio de Cacao', 'Nombre que aparece en los mensajes de WhatsApp'],
+  ['ruc',                     '',    'RUC del negocio, para el comprobante que recibe el agricultor'],
+  ['serie_comprobante',       '001-001','Serie del comprobante: establecimiento y punto de emision'],
   ['nombre_responsable',      'Sebastián',       'Quien firma los mensajes de WhatsApp'],
   ['carpeta_guias',           '',    'Enlace a la carpeta con los videos de la guía']
 ];

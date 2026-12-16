@@ -527,3 +527,27 @@ h2{font-size:calc(15px * var(--esc))}
   .toast{bottom:14px;left:calc(50% + 31px)}
 }
 </style>
+<style>
+/* ===================== MARCA COMERCIAL BAJAÑA =====================
+   El manual pide que el logotipo nunca se deforme y que sobre fondos que no
+   sean blancos lleve una placa sólida detrás. La placa crema cumple las dos
+   cosas y se ve igual de día que de noche, sin tener que mantener dos
+   versiones del archivo. El ancho y el alto van juntos con object-fit para
+   que no se estire nunca, pase lo que pase con la caja. */
+.placa-marca{display:inline-flex;align-items:center;justify-content:center;
+  width:calc(34px * var(--esc));height:calc(34px * var(--esc));
+  border-radius:9px;background:#F4EFE6;flex:none;
+  box-shadow:0 1px 3px rgba(0,0,0,.22)}
+.placa-marca img{width:78%;height:78%;object-fit:contain;display:block}
+.topbar-id{display:flex;align-items:center;gap:10px;min-width:0}
+.topbar-txt{min-width:0}
+.splash-marca{width:150px;height:auto;display:block;margin:0 auto 16px;
+  background:#fff;border-radius:18px;padding:16px}
+</style>
+<style>
+.comprobante-caja{margin-top:10px;border-radius:12px;overflow:hidden;
+  background:#F4EFE6;min-height:120px;display:flex;align-items:center;
+  justify-content:center;color:var(--tenue);font-size:14px;
+  border:1px solid var(--linea)}
+.comprobante-caja img{width:100%;height:auto;display:block}
+</style>

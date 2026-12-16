@@ -24,6 +24,7 @@
 <body>
 
 <div id="splash" class="splash">
+  <img class="splash-marca" id="splash-marca" alt="Comercial Bajaña">
   <div class="splash-logo">CacaoPro</div>
   <div class="splash-sub">Leyendo la bolsa de Nueva York…</div>
   <div class="barra-carga"><span></span></div>
@@ -32,8 +33,11 @@
 
 <header class="topbar">
   <div class="topbar-id">
-    <div class="marca">CacaoPro</div>
-    <div class="sub" id="top-fecha">—</div>
+    <span class="placa-marca"><img id="top-iso" alt=""></span>
+    <div class="topbar-txt">
+      <div class="marca">CacaoPro</div>
+      <div class="sub" id="top-fecha">—</div>
+    </div>
   </div>
   <div class="acciones">
     <button class="icon-btn" id="btn-refrescar" title="Actualizar">&#x21bb;</button>
@@ -326,6 +330,7 @@
 
 <div class="toast" id="toast"></div>
 
+<?!= include('marca'); ?>
 <?!= include('js'); ?>
 <?!= include('js2'); ?>
 </body>

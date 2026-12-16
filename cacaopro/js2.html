@@ -250,15 +250,21 @@ function guardarCompra(){
 }
 
 function ofrecerGracias(datos, compra){
-  if(!datos.telefono) return;
-  var pl = E.plantillas.filter(function(p){ return String(p.nombre).indexOf('Gracias')>-1; })[0];
-  if(!pl) return;
+  /* El comprobante se ofrece siempre. El mensaje de WhatsApp solo si hay
+     teléfono y plantilla; sin eso, antes no se abría nada y la compra quedaba
+     registrada sin que el agricultor se llevara nada en la mano. */
+  window._ultimaCompra = compra;
+  var pl = datos.telefono
+    ? E.plantillas.filter(function(p){ return String(p.nombre).indexOf('Gracias')>-1; })[0]
+    : null;
+  if(!pl){ abrirComprobante(compra); return; }
   window._waDatos = datosMensaje({nombre:datos.contacto_nombre}, compra);
   var texto = rellenar(pl.texto, window._waDatos);
   abrirHoja('Agradecer la entrega',
     '<p class="nota">Un mensaje después de cada entrega es lo que más fideliza al agricultor. El texto ya está listo.</p>'+
     '<label style="margin-top:10px">Mensaje<textarea id="wa-texto">'+esc(texto)+'</textarea></label>'+
     enlaceWhatsapp()+
+    '<button class="btn-mini" style="width:100%;margin-top:8px" onclick="abrirComprobante(window._ultimaCompra)">Ver el comprobante</button>'+
     '<button class="btn-mini" style="width:100%;margin-top:8px" onclick="cerrarHoja()">Después</button>');
   prepararEnlaceWa(datos.telefono);
 }
@@ -337,7 +343,7 @@ function pintarOperaciones(){
   var esCompra = E.tabOps==='compras';
   var lista = esCompra ? E.ops.compras : E.ops.ventas;
   if(!lista.length){ $('lista-ops').innerHTML='<div class="vacio">Sin movimientos todavía.</div>'; return; }
-  $('lista-ops').innerHTML = lista.map(function(o){
+  $('lista-ops').innerHTML = lista.map(function(o, i){
     var sub = esCompra
       ? (o.unidad==='baldes'
           ? num(o.unidades,0)+' baldes de '+(o.tipo==='seco'?'seco':'baba')+' a '+d$(o.precio_unidad)+
@@ -346,7 +352,8 @@ function pintarOperaciones(){
             (n2(o.humedad)>0 ? ' · humedad '+num(o.humedad,1)+'%' : ''))
       : num(o.quintales,1)+' qq a '+d$(o.precio_qq)+'/qq · utilidad '+d$(o.margen_total);
     var extra = esCompra && n2(o.saldo)>0 ? ' <span class="tag oro">Debe '+d$(o.saldo,0)+'</span>' : '';
-    return '<div class="item"><div class="av">'+esc(iniciales(o.contacto_nombre))+'</div>'+
+    var abrir = esCompra ? ' onclick="abrirComprobanteDe('+i+')" style="cursor:pointer"' : '';
+    return '<div class="item"'+abrir+'><div class="av">'+esc(iniciales(o.contacto_nombre))+'</div>'+
       '<div class="cuerpo"><div class="t">'+esc(o.contacto_nombre||'—')+extra+'</div>'+
       '<div class="d">'+esc(o.fecha)+' · '+sub+'</div></div>'+
       '<div class="lado">'+d$(o.total,0)+'</div></div>';
@@ -707,6 +714,10 @@ var CFG_GRUPOS = [
     ['alerta_lluvia_prob','Avisar si la lluvia pasa de (%)','Solo para el resumen de los pr\u00f3ximos d\u00edas y el correo','numero'],
     ['alerta_lluvia_horas','Horas de anticipación del aviso','Con cuánto tiempo quieres que te avise','numero']
   ]},
+  { t:'El comprobante del agricultor', d:'lo que sale impreso o por WhatsApp en cada compra', campos:[
+      ['ruc','RUC del negocio','Sale en la cabecera del comprobante','texto'],
+      ['serie_comprobante','Serie del comprobante','Establecimiento y punto de emisión, por ejemplo 001-001','texto']
+  ]},
   { t:'Guía en video', d:'dónde están los videos que explican la aplicación', campos:[
     ['carpeta_guias','Enlace a la carpeta de videos','Pega aquí el enlace de Drive y arriba aparece el botón para verlos','texto']
   ]},
@@ -849,6 +860,250 @@ $('btn-refrescar').onclick = refrescar;
 document.addEventListener('visibilitychange', function(){
   if(!document.hidden && temaElegido()==='auto') aplicarPantalla();
 });
+
+/* ===================== COMPROBANTE DE COMPRA =====================
+   Lo único de la aplicación que el agricultor toca con las manos. Por eso
+   lleva la marca completa y no un recuadro cualquiera: la promesa del manual
+   es «pesaje exacto y pago inmediato», y un papel donde el agricultor lee los
+   baldes, los quintales, el descuento por humedad y lo que quedó debiendo es
+   justamente esa promesa puesta por escrito.
+
+   Se dibuja en un lienzo y no en HTML porque lo que sale tiene que ser una
+   imagen: por WhatsApp viaja una imagen, no una página. Y sin librerías de
+   afuera, que en el campo no siempre hay señal para descargarlas.
+
+   El manual manda sobre blanco puro, sin deformar y con placa sólida detrás.
+   Aquí el fondo es blanco, el logotipo se dibuja con su proporción exacta y
+   los colores son los cinco oficiales, ninguno más.
+   ============================================================= */
+
+var LIENZO_MARCA = null;
+function imagoMarca(){
+  return new Promise(function(ok, mal){
+    if(LIENZO_MARCA) return ok(LIENZO_MARCA);
+    var im = new Image();
+    im.onload  = function(){ LIENZO_MARCA = im; ok(im); };
+    im.onerror = function(){ mal(new Error('No se pudo abrir el logotipo')); };
+    im.src = MARCA.imago;
+  });
+}
+
+/* El manual pide tracking +40, +160 y +80 en sus tres niveles tipográficos.
+   El canvas no lo ofrece en todos los navegadores, así que cuando hace falta
+   se colocan las letras una por una. Son títulos cortos y se dibujan una vez. */
+function trazar(ctx, texto, x, y, o){
+  o = o || {};
+  var tam = o.tam || 30, track = o.track || 0;
+  ctx.font = (o.peso || 600) + ' ' + tam + 'px ' + FUENTE_MARCA;
+  ctx.fillStyle = o.color || MARCA.cacao;
+  ctx.textBaseline = 'alphabetic';
+  var s = String(texto == null ? '' : texto), i;
+  if(!track){
+    ctx.textAlign = o.align || 'left';
+    ctx.fillText(s, x, y);
+    return ctx.measureText(s).width;
+  }
+  var paso = tam * track / 1000, ancho = 0;
+  for(i = 0; i < s.length; i++) ancho += ctx.measureText(s.charAt(i)).width + paso;
+  if(s.length) ancho -= paso;
+  var cx = o.align === 'center' ? x - ancho/2 : (o.align === 'right' ? x - ancho : x);
+  ctx.textAlign = 'left';
+  for(i = 0; i < s.length; i++){
+    ctx.fillText(s.charAt(i), cx, y);
+    cx += ctx.measureText(s.charAt(i)).width + paso;
+  }
+  return ancho;
+}
+/* La misma pila de la aplicación, para que el comprobante se vea igual que
+   la pantalla. El manual pide una sans-serif geométrica; en un teléfono eso
+   es Roboto o la de San Francisco, y si no hay ninguna, la sans del sistema.
+   Nunca una serif: por eso sans-serif cierra la lista. */
+var FUENTE_MARCA = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, '+
+                   'Helvetica, Arial, "Liberation Sans", sans-serif';
+
+/* Las filas del cuerpo salen de la compra ya guardada, no de lo que se tecleó:
+   así el papel dice exactamente lo que quedó en la hoja de cálculo. */
+function filasComprobante(c){
+  var seco = String(c.tipo) === 'seco', filas = [];
+  filas.push(['Producto', seco ? 'Cacao seco' : 'Cacao en baba']);
+  if(String(c.unidad) === 'baldes'){
+    filas.push(['Baldes recibidos', num(c.unidades, 0) + ' baldes']);
+    filas.push(['Precio por balde', d$(c.precio_unidad)]);
+    filas.push(['Equivale a', num(c.quintales, 2) + ' qq']);
+  } else {
+    filas.push(['Quintales brutos', num(c.quintales_brutos || c.quintales, 2) + ' qq']);
+    if(seco && n2(c.humedad) > 0){
+      filas.push(['Humedad medida', num(c.humedad, 1) + ' %']);
+      filas.push(['Descuento', num(c.libras_descontadas, 1) + ' lb']);
+    }
+    filas.push(['Quintales netos', num(c.quintales, 2) + ' qq']);
+    filas.push(['Precio por quintal', d$(c.precio_unidad || c.precio_qq)]);
+  }
+  if(c.calidad) filas.push(['Calidad', String(c.calidad)]);
+  return filas;
+}
+
+function dibujarComprobante(c, logo){
+  var A = 1080, M = 84, filas = filasComprobante(c);
+  var debe = n2(c.saldo) > 0.004;
+
+  /* Las medidas se encadenan de arriba hacia abajo y el alto del lienzo sale
+     de la última: así el pie nunca se monta sobre los totales, tenga la compra
+     tres filas o siete. */
+  var anchoLogo = 296, altoLogo = Math.round(anchoLogo * logo.height / logo.width);
+  var yPlaca   = 54;
+  var altoPlaca= altoLogo + 36;
+  var yRuc     = yPlaca + altoPlaca + 46;
+  var altoCab  = yRuc + 30;
+  var yTitulo  = altoCab + 68;
+  var yNumero  = yTitulo + 40;
+  var yEtiqueta= yNumero + 54;
+  var yNombre  = yEtiqueta + 44;
+  var yFilas   = yNombre + 66, altoFila = 56;
+  var yTotal   = yFilas + filas.length * altoFila + 18;
+  var yPagado  = yTotal + 104 + 56;
+  var ySaldo   = yPagado + (debe ? 56 : 0);
+  var yRegla   = ySaldo + 58;
+  var H        = yRegla + 150;
+
+  var l = document.createElement('canvas');
+  l.width = A; l.height = H;
+  var x = l.getContext('2d');
+
+  x.fillStyle = MARCA.blanco; x.fillRect(0, 0, A, H);
+  x.fillStyle = MARCA.crema;  x.fillRect(0, 0, A, altoCab);
+  x.fillStyle = MARCA.dorado; x.fillRect(0, altoCab, A, 6);
+
+  /* El manual exige una placa sólida detrás del logotipo cuando el fondo no es
+     blanco puro. El archivo ya viene sobre blanco, así que la placa se dibuja
+     a propósito, redondeada y centrada, en vez de dejar que el recuadro del
+     archivo se vea como un error. */
+  var anchoPlaca = anchoLogo + 56;
+  var xPlaca = Math.round((A - anchoPlaca) / 2);
+  placa(x, xPlaca, yPlaca, anchoPlaca, altoPlaca, 20, MARCA.blanco);
+  x.drawImage(logo, Math.round((A - anchoLogo)/2), yPlaca + 18, anchoLogo, altoLogo);
+
+  var negocio = String(E.config.nombre_negocio || 'Comercial Bajaña');
+  var ruc = String(E.config.ruc || '');
+  trazar(x, ruc ? ('RUC ' + ruc) : negocio.toUpperCase(), A/2, yRuc,
+    { tam: 21, peso: 600, track: 160, color: '#6B5A4A', align: 'center' });
+
+  trazar(x, 'COMPROBANTE DE COMPRA', A/2, yTitulo,
+    { tam: 34, peso: 700, track: 160, color: MARCA.cacao, align: 'center' });
+
+  var serie = String(E.config.serie_comprobante || '001-001');
+  var numero = serie + '-' + ('000000000' + String(c.id)).slice(-9);
+  trazar(x, numero + '   \u00b7   ' + fechaLarga(c.fecha), A/2, yNumero,
+    { tam: 22, peso: 500, color: '#8A7765', align: 'center' });
+
+  trazar(x, 'AGRICULTOR', M, yEtiqueta, { tam: 18, peso: 600, track: 160, color: '#8A7765' });
+  trazar(x, String(c.contacto_nombre || '\u2014'), M, yNombre,
+    { tam: 40, peso: 700, color: MARCA.cacao });
+
+  x.strokeStyle = '#E6DCCB'; x.lineWidth = 2;
+  filas.forEach(function(f, i){
+    var y = yFilas + i * altoFila;
+    trazar(x, f[0], M, y, { tam: 26, peso: 500, color: '#6B5A4A' });
+    trazar(x, f[1], A - M, y, { tam: 28, peso: 700, color: MARCA.cacao, align: 'right' });
+    x.beginPath(); x.moveTo(M, y + 18); x.lineTo(A - M, y + 18); x.stroke();
+  });
+
+  // el total en verde bosque, el color de las cubiertas del manual
+  x.fillStyle = MARCA.verde;
+  x.fillRect(M, yTotal, A - 2*M, 104);
+  trazar(x, 'TOTAL DE LA ENTREGA', M + 34, yTotal + 46,
+    { tam: 20, peso: 600, track: 160, color: '#9FC4AD' });
+  trazar(x, d$(c.total), A - M - 34, yTotal + 82,
+    { tam: 50, peso: 800, color: MARCA.blanco, align: 'right' });
+
+  trazar(x, 'Pagado en este momento', M, yPagado, { tam: 26, peso: 500, color: '#6B5A4A' });
+  trazar(x, d$(c.pagado), A - M, yPagado, { tam: 30, peso: 700, color: MARCA.cacao, align: 'right' });
+  if(debe){
+    trazar(x, 'Queda pendiente', M, ySaldo, { tam: 26, peso: 600, color: '#8A5A12' });
+    trazar(x, d$(c.saldo), A - M, ySaldo, { tam: 30, peso: 800, color: '#8A5A12', align: 'right' });
+  }
+
+  x.fillStyle = MARCA.dorado; x.fillRect(M, yRegla, A - 2*M, 4);
+  trazar(x, MARCA.lema, A/2, yRegla + 50,
+    { tam: 19, peso: 600, track: 80, color: '#9A7A2E', align: 'center' });
+  trazar(x, 'Documento interno de control de ' + negocio + '.', A/2, yRegla + 92,
+    { tam: 19, peso: 400, color: '#9B8A78', align: 'center' });
+  trazar(x, 'No es un comprobante de venta autorizado por el SRI.', A/2, yRegla + 120,
+    { tam: 19, peso: 400, color: '#9B8A78', align: 'center' });
+  return l;
+}
+
+function placa(x, px, py, an, al, r, color){
+  x.beginPath();
+  x.moveTo(px + r, py);
+  x.arcTo(px + an, py,      px + an, py + al, r);
+  x.arcTo(px + an, py + al, px,      py + al, r);
+  x.arcTo(px,      py + al, px,      py,      r);
+  x.arcTo(px,      py,      px + an, py,      r);
+  x.closePath();
+  x.fillStyle = color; x.fill();
+}
+
+function fechaLarga(iso){
+  var p = String(iso || '').split('-');
+  if(p.length < 3) return String(iso || '');
+  var m = ['enero','febrero','marzo','abril','mayo','junio','julio',
+           'agosto','septiembre','octubre','noviembre','diciembre'];
+  return parseInt(p[2],10) + ' de ' + (m[parseInt(p[1],10)-1] || '') + ' de ' + p[0];
+}
+
+/* Tres caminos para que salga del teléfono, porque la aplicación vive dentro
+   de un marco de Google y el de compartir no siempre está permitido ahí:
+   se muestra la imagen (mantener pulsado y compartir funciona siempre),
+   se ofrece el botón de compartir del teléfono y se ofrece descargarla. */
+function abrirComprobante(c){
+  abrirHoja('Comprobante de compra',
+    '<p class="nota">Esto es lo que le entregas al agricultor. Mantén pulsada la imagen '+
+    'para compartirla por WhatsApp, o usa los botones.</p>'+
+    '<div id="cp-caja" class="comprobante-caja">Preparando…</div>'+
+    '<button class="btn-primario" style="margin-top:10px" onclick="compartirComprobante()">Compartir</button>'+
+    '<button class="btn-mini" style="width:100%;margin-top:8px" onclick="descargarComprobante()">Descargar la imagen</button>');
+  imagoMarca().then(function(logo){
+    var l = dibujarComprobante(c, logo);
+    window._comprobante = { lienzo: l, nombre: 'comprobante-' + String(c.id) + '.png' };
+    var caja = $('cp-caja');
+    if(!caja) return;
+    caja.innerHTML = '';
+    var im = new Image();
+    im.alt = 'Comprobante de compra';
+    im.src = l.toDataURL('image/png');
+    caja.appendChild(im);
+  }).catch(function(e){
+    if($('cp-caja')) $('cp-caja').textContent = 'No se pudo preparar el comprobante.';
+  });
+}
+
+function conComprobante(hacer){
+  var g = window._comprobante;
+  if(!g){ toast('El comprobante todavía se está preparando', true); return; }
+  g.lienzo.toBlob(function(b){ hacer(b, g.nombre); }, 'image/png');
+}
+
+function compartirComprobante(){
+  conComprobante(function(b, nombre){
+    var archivo = null;
+    try { archivo = new File([b], nombre, { type: 'image/png' }); } catch(e){}
+    if(archivo && navigator.share && navigator.canShare && navigator.canShare({ files: [archivo] })){
+      navigator.share({ files: [archivo] }).catch(function(){});
+    } else {
+      toast('Tu teléfono no deja compartir desde aquí: mantén pulsada la imagen', true);
+    }
+  });
+}
+
+function descargarComprobante(){
+  conComprobante(function(b, nombre){
+    var u = URL.createObjectURL(b), a = document.createElement('a');
+    a.href = u; a.download = nombre;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(u); }, 5000);
+  });
+}
 
 aplicarPantalla();
 arrancar();
