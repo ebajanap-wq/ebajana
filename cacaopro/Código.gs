@@ -1132,7 +1132,7 @@ function api_guardarConfig(cambios) {
     if (String(cambios.lugar_tendal || '').trim() !== antes) {
       cambios.clima_lat = '';
       cambios.clima_lon = '';
-      CacheService.getScriptCache().remove('clima_tendal');
+      CacheService.getScriptCache().remove(CLAVE_CLIMA);
     }
   }
 
@@ -1216,7 +1216,7 @@ function coordenadasTendal_(cfg) {
 function api_clima() {
   var cfg = config_();
   var cache = CacheService.getScriptCache();
-  var guardado = cache.get('clima_tendal');
+  var guardado = cache.get(CLAVE_CLIMA);
   if (guardado) {
     try { return JSON.parse(guardado); } catch (e) {}
   }
@@ -1304,7 +1304,7 @@ function api_clima() {
     horas: horas,
     dias: dias
   };
-  cache.put('clima_tendal', JSON.stringify(salida), 1800);
+  cache.put(CLAVE_CLIMA, JSON.stringify(salida), 1800);
   return salida;
 }
 
@@ -1314,6 +1314,11 @@ function api_clima() {
    ecuatoriana, en invierno, esa probabilidad marca 100 todos los días durante
    meses: no distingue una llovizna de un aguacero y acostumbra a no hacerle caso.
    Los milímetros sí distinguen, y el paso de 15 minutos dice a qué hora. */
+/* La versión va en la clave: al cambiar la forma de la respuesta, el
+   guardado de la versión anterior deja de encontrarse solo, en vez de
+   servirse media hora más a una app que ya espera otros campos. */
+var CLAVE_CLIMA = 'clima_tendal_v2';
+
 function aguaQueViene_(m, umbral) {
   var t = m.time || [], mm = m.precipitation || [], pb = m.precipitation_probability || [];
   var r = { lloviendo: false, entra: '', para: '', mm: 0, prob: 0, umbral: umbral };
@@ -1350,7 +1355,7 @@ function api_ubicarTendal(lat, lon, nombre) {
     cambios.lugar_tendal = String(nombre).trim();
   }
   api_guardarConfig(cambios);
-  CacheService.getScriptCache().remove('clima_tendal');
+  CacheService.getScriptCache().remove(CLAVE_CLIMA);
   return { ok: true, clima: api_clima() };
 }
 

@@ -418,8 +418,13 @@ function calcularAlertaClima(c){
 }
 
 function cargarClima(){
+  /* Lo guardado en el teléfono puede ser de una versión anterior de la app.
+     Al actualizar, ese dato viejo no trae el amanecer ni el pronóstico de
+     cuarto de hora, y la tarjeta se pintaba sin el arco ni los relojes hasta
+     que contestara el servidor —o para siempre, si no había señal. Se usa
+     solo si trae lo que el arco necesita. */
   var g=cache('clima');
-  if(g){ E.clima=g; pintarClima(); }
+  if(g && g.sol && g.agua && g.desfase!==undefined){ E.clima=g; pintarClima(); }
   sv('api_clima').then(function(r){
     if(!r || !r.ok) return;
     E.clima=r; cache('clima', r); pintarClima();
