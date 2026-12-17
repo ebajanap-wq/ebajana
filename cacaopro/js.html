@@ -104,6 +104,8 @@ function cerrarHoja(){
 
 /* ===================== ARRANQUE ===================== */
 function arrancar(){
+  var pv = $('pie-version'); if(pv) pv.textContent = VERSION_APP;
+  pintarAviso();              // el aviso de "hay algo nuevo", si lo hay
   var guardado = cache('inicio');
   if(guardado){ E.inicio=guardado; aplicarInicio(guardado, true); }
   sv('api_inicio').then(function(r){

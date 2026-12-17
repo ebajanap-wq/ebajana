@@ -49,6 +49,9 @@
 
   <!-- ============ INICIO ============ -->
   <section class="vista activa" id="v-inicio">
+    <!-- El aviso de version nueva. Lo llena pintarAviso() y se queda vacio
+         mientras no haya nada nuevo que contar. -->
+    <div id="aviso-nuevo"></div>
     <div class="card precio-dia" id="card-precio">
       <div class="etiqueta">Máximo a pagar hoy · cacao en baba</div>
       <div class="precio-grande"><span class="moneda">$</span><span id="precio-max">—</span><span class="unidad">/balde</span></div>
@@ -253,10 +256,11 @@
 
     <div class="card">
       <div class="card-head"><h2>Configuración</h2></div>
-      <p class="nota">Colores, tamaño de letra, tu ganancia por quintal, el tendal, los avisos y la base de datos.</p>
+      <p class="nota">Colores, tamaño de letra, tu ganancia por quintal, el tendal, los avisos, la guía de uso y la base de datos.</p>
       <button class="btn-secundario" onclick="irA('v-config')">Abrir configuración</button>
+      <button class="btn-mini" onclick="abrirGuiaUso()">Guía de uso</button>
     </div>
-    <div class="pie">CacaoPro v1.5 · ICE Nueva York · contrato <span id="pie-contrato">—</span> · noticias de Google News</div>
+    <div class="pie">CacaoPro v<span id="pie-version">—</span> · ICE Nueva York · contrato <span id="pie-contrato">—</span> · noticias de Google News</div>
   </section>
 
   <!-- ============ CONFIGURACIÓN ============ -->
@@ -291,6 +295,7 @@
 <div class="toast" id="toast"></div>
 
 <?!= include('marca'); ?>
+<?!= include('guia'); ?>
 <?!= include('js'); ?>
 <?!= include('js2'); ?>
 </body>

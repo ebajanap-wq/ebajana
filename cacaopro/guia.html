@@ -1,0 +1,573 @@
+<script>
+/* ===================== GUÍA DE USO Y NOVEDADES =====================
+
+   Antes la ayuda era un enlace a una carpeta de Drive con siete videos.
+   Eso sirve para verlo una vez sentado en la casa, pero no para resolver
+   una duda en el patio con el agricultor esperando: hay que bajar 57 MB
+   de datos, buscar el minuto y oír. Esta guía es lo contrario: vive dentro
+   de la app, abre al instante, no gasta datos y se lee a pedazos.
+
+   Tres cosas viven en este archivo:
+     VERSION_APP  la versión que está corriendo.
+     NOVEDADES    qué cambió en cada versión, de la más nueva a la más vieja.
+     ARTICULOS    la guía misma, con dibujos hechos en SVG (dibujo vectorial:
+                  figuras descritas con texto, no una foto; por eso no pesa
+                  nada y se ve nítido en cualquier pantalla).
+
+   Como la guía viaja dentro de la app, la que se abre es siempre la de la
+   versión instalada: no hay forma de que quede una guía vieja explicando
+   una pantalla que ya cambió. Eso sí, el texto no se escribe solo: cuando
+   se cambia algo de la app hay que agregar la línea en NOVEDADES y corregir
+   el artículo que quedó viejo. Está todo aquí para que sea un solo archivo
+   que tocar.
+
+   Los dibujos usan las variables de color del tema, así que se leen igual
+   de día y de noche sin tener dos versiones de cada uno. */
+
+var VERSION_APP = '1.6';
+
+/* De la más nueva a la más vieja. 'v' es la versión, 'f' la fecha en que se
+   publicó, 't' el titular y 'p' los puntos, en palabras de Sebastián y no de
+   programador. */
+var NOVEDADES = [
+  { v:'1.6', f:'2026-12-17', t:'La guía ahora está dentro de la app', p:[
+    'Configuración tiene una Guía de uso con dibujos: se abre sin internet y sin bajar nada.',
+    'Cada vez que haya una versión nueva te sale un aviso en la pantalla de inicio.',
+    'En Configuración, Novedades te dice qué cambió en cada versión.'
+  ]},
+  { v:'1.5', f:'2026-12-17', t:'El precio sale de la apertura de la bolsa', p:[
+    'El máximo a pagar se calcula con el valor con que ABRE la bolsa, no con el último negociado.',
+    'Abajo del precio grande ahora dice en cuánto va la bolsa en este momento y cuánto se movió desde que abrió.',
+    'Puedes decirle cada cuántos minutos consultar la bolsa, en Configuración, Actualización.',
+    'Configuración quedó partida en secciones, como los ajustes del teléfono.'
+  ]},
+  { v:'1.4', f:'2026-12-17', t:'El número del facturero', p:[
+    'Al registrar una compra escribes el número de la factura que le vas a entregar; de ahí en adelante la app sigue la cuenta sola.',
+    'Te avisa si ese número ya se usó en otra compra, o si quedaron facturas sin usar en el talonario.',
+    'Puedes generar un comprobante con el logo del negocio y mandárselo al agricultor por WhatsApp.'
+  ]},
+  { v:'1.3', f:'2026-12-16', t:'La marca Comercial Bajaña', p:[
+    'El logo en la pantalla de entrada y en la barra de arriba.',
+    'Los colores oficiales de la marca en toda la app y en el comprobante.'
+  ]},
+  { v:'1.2', f:'2026-12-16', t:'El clima del tendal', p:[
+    'Arco del día: de un vistazo ves cuántas horas de sol te quedan.',
+    'Temporizadores de cuándo entra el agua y cuánto falta para que se vaya el sol.',
+    'Mapa para marcar el tendal con el dedo cuando el GPS no coge.'
+  ]},
+  { v:'1.1', f:'2026-12-14', t:'Modo día y letra grande', p:[
+    'Colores claros para poder leer la pantalla al sol.',
+    'Tres tamaños de letra.',
+    'La app se acomoda al teléfono, a la tableta y a la computadora.'
+  ]},
+  { v:'1.0', f:'2026-12-14', t:'Primera versión', p:[
+    'Precio máximo a pagar calculado desde la bolsa de Nueva York.',
+    'Compras, ventas, anticipos, agricultores, clima y reportes.'
+  ]}
+];
+
+/* ---------- piezas para armar los dibujos ---------- */
+
+function dib(alto, dentro, pie){
+  return '<div class="dibujo"><svg viewBox="0 0 320 '+alto+'" width="100%" '+
+    'preserveAspectRatio="xMidYMid meet" aria-hidden="true">'+dentro+'</svg>'+
+    (pie ? '<div class="pie-dib">'+esc(pie)+'</div>' : '')+'</div>';
+}
+
+/* Un escalón de la cadena del precio: título arriba, la cuenta abajo y el
+   resultado a la derecha. */
+function dPaso(y, titulo, cuenta, res, oro){
+  return '<rect x="8" y="'+y+'" width="304" height="46" rx="11" '+
+      'style="fill:var(--card2);stroke:var(--linea)"/>'+
+    '<text x="22" y="'+(y+19)+'" style="font-size:11.5px;fill:var(--suave)">'+titulo+'</text>'+
+    '<text x="22" y="'+(y+36)+'" style="font-size:12.5px;font-weight:700;fill:var(--texto)">'+cuenta+'</text>'+
+    (res ? '<text x="298" y="'+(y+30)+'" text-anchor="end" style="font-size:15px;'+
+      'font-weight:800;fill:var('+(oro?'--oro':'--texto')+')">'+res+'</text>' : '');
+}
+function dFlecha(y){
+  return '<path d="M160 '+y+' V'+(y+7)+'" style="stroke:var(--tenue);stroke-width:1.6"/>'+
+    '<path d="M156 '+(y+4)+' L160 '+(y+8)+' L164 '+(y+4)+'" '+
+      'style="fill:none;stroke:var(--tenue);stroke-width:1.6;stroke-linejoin:round"/>';
+}
+function dBalde(x, y){
+  return '<ellipse cx="'+(x+10)+'" cy="'+y+'" rx="10" ry="3.4" '+
+      'style="fill:var(--cacao);stroke:var(--linea)"/>'+
+    '<path d="M'+x+' '+y+' h20 l-3 25 h-14 z" '+
+      'style="fill:var(--cacao);opacity:.75;stroke:var(--linea)"/>';
+}
+function dSaco(cx, y, arriba, abajo){
+  return '<path d="M'+(cx-17)+' '+y+' h34 l9 50 h-52 z" '+
+      'style="fill:var(--card);stroke:var(--oro);stroke-width:1.4;stroke-linejoin:round"/>'+
+    '<path d="M'+(cx-15)+' '+(y+12)+' h30" style="stroke:var(--oro);stroke-width:1.2;opacity:.6"/>'+
+    '<text x="'+cx+'" y="'+(y+31)+'" text-anchor="middle" '+
+      'style="font-size:12px;font-weight:800;fill:var(--oro)">'+arriba+'</text>'+
+    '<text x="'+cx+'" y="'+(y+44)+'" text-anchor="middle" '+
+      'style="font-size:9px;fill:var(--suave)">'+abajo+'</text>';
+}
+function dPunto(x, y, n){
+  return '<circle cx="'+x+'" cy="'+y+'" r="10" style="fill:var(--oro)"/>'+
+    '<text x="'+x+'" y="'+(y+4)+'" text-anchor="middle" '+
+      'style="font-size:11.5px;font-weight:800;fill:var(--oro-tx)">'+n+'</text>';
+}
+function dChip(x, y, w, texto, color){
+  return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="34" rx="9" '+
+      'style="fill:var(--card2);stroke:var('+(color||'--linea')+')"/>'+
+    '<text x="'+(x+w/2)+'" y="'+(y+21)+'" text-anchor="middle" '+
+      'style="font-size:10.5px;font-weight:700;fill:var(--texto)">'+texto+'</text>';
+}
+function dFlechaDer(x, y){
+  return '<path d="M'+x+' '+y+' h10 M'+(x+6)+' '+(y-4)+' l4 4 -4 4" '+
+    'style="fill:none;stroke:var(--tenue);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round"/>';
+}
+function dBarra(y, titulo, valor, max, color){
+  var w = Math.round(190 * (valor / max));
+  return '<text x="8" y="'+(y+10)+'" style="font-size:11px;fill:var(--suave)">'+titulo+'</text>'+
+    '<rect x="8" y="'+(y+16)+'" width="190" height="14" rx="7" style="fill:var(--hueco)"/>'+
+    '<rect x="8" y="'+(y+16)+'" width="'+w+'" height="14" rx="7" style="fill:var('+color+')"/>'+
+    '<text x="208" y="'+(y+27)+'" style="font-size:12px;font-weight:800;fill:var(--texto)">'+
+      valor+' puntos</text>';
+}
+
+/* Un recuadro de palabras nuevas. Es la regla del video: si sale una palabra
+   técnica, se explica ahí mismo y no se deja para después. */
+function glos(pares){
+  var filas = pares.map(function(p){
+    return '<div class="gl"><b>'+esc(p[0])+'</b><span>'+esc(p[1])+'</span></div>';
+  }).join('');
+  return '<div class="glosario"><div class="gt">Palabras nuevas</div>'+filas+'</div>';
+}
+function irGuia(vista, texto){
+  return '<button class="btn-secundario ir-guia" onclick="irA(\''+vista+'\')">'+esc(texto)+'</button>';
+}
+</script>
+<script>
+/* ===================== LOS ARTÍCULOS =====================
+   Cada uno: id, título, una línea de resumen y una función que arma el
+   cuerpo. Es una función y no texto fijo a propósito: así el artículo del
+   precio muestra TUS números de hoy, los que están en tu configuración, y
+   no un ejemplo inventado. */
+
+var ARTICULOS = [
+
+{ id:'precio', t:'De dónde sale el precio', d:'La bolsa de Nueva York, la tonelada, el quintal y el balde.',
+  cuerpo: function(){
+    var p = E.precios || {};
+    var ice = n2(p.ice_usd_t) || 5288;
+    var exp = n2(p.ganancia_exportador_usd_t) || 300;
+    var qt  = n2(p.quintales_por_tonelada) || 22;
+    var ref = n2(p.precio_ref_qq) || (ice - exp) / qt;
+    var ba  = p.baba || { ganancia_qq:35, max_qq:ref - 35, baldes_qq:7, precio_balde:(ref - 35) / 7 };
+    var d = dPaso(4,  'La bolsa de Nueva York, al abrir', 'precio de una tonelada', d$(ice,0), 0) + dFlecha(50) +
+            dPaso(58, 'Lo que se queda el exportador', 'menos '+d$(exp,0), d$(ice-exp,0), 0) + dFlecha(104) +
+            dPaso(112,'Los quintales de una tonelada', 'entre '+num(qt,0)+' quintales', d$(ref), 0) + dFlecha(158) +
+            dPaso(166,'Menos tu ganancia por quintal',            'menos '+d$(n2(ba.ganancia_qq),0), d$(ba.max_qq), 1) + dFlecha(212) +
+            dPaso(220,'Los baldes de un quintal', 'entre '+num(ba.baldes_qq,0)+' baldes', d$(ba.precio_balde), 1);
+    return '<p>Todo el cálculo arranca lejos del patio: en una <b>bolsa</b> de Nueva York, '+
+      'que es el mercado donde los grandes compradores del mundo acuerdan el precio del cacao. '+
+      'Ahí el cacao se cotiza por <b>tonelada</b> y en dólares. La app lee ese número solita.</p>'+
+      dib(272, d, 'Los números del dibujo son los de hoy y los de tu configuración, no un ejemplo.')+
+      '<h3>Por qué se le resta al exportador</h3>'+
+      '<p>Tú no le vendes a Nueva York: le vendes a un exportador, y él tiene que ganar algo por '+
+      'juntar, revisar y embarcar el cacao. Esa resta es lo que él se queda. Hoy la tienes en '+
+      d$(exp,0)+' por tonelada, y la cambias en Configuración cuando el exportador te cambie el trato.</p>'+
+      '<h3>De tonelada a quintal</h3>'+
+      '<p>Una tonelada son 1.000 kilos. Un <b>quintal</b> son 100 libras, es decir 45,36 kilos. '+
+      'Por eso en una tonelada entran unos 22 quintales. Ese 22 también está en tu configuración '+
+      'porque no todos los exportadores cuentan igual.</p>'+
+      '<h3>Y tu ganancia</h3>'+
+      '<p>El último descuento es el tuyo: lo que quieres que te quede por cada quintal. '+
+      'Lo que sale al final es <b>el máximo que puedes pagar sin perder</b>. Si pagas más que eso, '+
+      'el negocio te sale en contra, aunque el saco se vea bueno.</p>'+
+      glos([
+        ['Bolsa','El mercado donde se pone el precio mundial. La de este cacao es la de Nueva York (ICE).'],
+        ['Tonelada','1.000 kilos. Es como se vende el cacao afuera.'],
+        ['Quintal','100 libras, 45,36 kilos. Es como se compra aquí.'],
+        ['Apertura','El precio con el que la bolsa abre el día. Es el que usa la app.'],
+        ['Contrato','El mes de entrega que sigues en la bolsa. Hoy sigues el de marzo de 2027.']
+      ])+
+      irGuia('v-inicio','Ver el precio de hoy');
+  }},
+
+{ id:'baldes', t:'Baba y seco', d:'Por qué 7 baldes de baba y 4 de seco hacen un quintal.',
+  cuerpo: function(){
+    var c = E.config || {};
+    var bb = n2(c.baldes_baba_qq) || 7, bs = n2(c.baldes_seco_qq) || 4;
+    var d = '<text x="8" y="14" style="font-size:11.5px;font-weight:700;fill:var(--suave)">EN BABA</text>';
+    for (var i = 0; i < bb; i++) d += dBalde(10 + i * 26, 30);
+    d += '<text x="196" y="48" style="font-size:16px;font-weight:800;fill:var(--tenue)">=</text>' +
+         dSaco(256, 18, '1 qq', '100 lb') +
+         '<text x="8" y="100" style="font-size:11.5px;font-weight:700;fill:var(--suave)">YA SECO</text>';
+    for (var j = 0; j < bs; j++) d += dBalde(10 + j * 26, 116);
+    d += '<text x="196" y="134" style="font-size:16px;font-weight:800;fill:var(--tenue)">=</text>' +
+         dSaco(256, 104, '1 qq', '100 lb');
+    return '<p>El cacao se compra de dos formas y la app calcula un precio para cada una.</p>'+
+      dib(170, d)+
+      '<h3>Baba</h3>'+
+      '<p>Es el grano recién sacado de la mazorca, con la pulpa blanca encima. Pesa mucho porque '+
+      'casi todo es agua: por eso hacen falta <b>'+num(bb,0)+' baldes</b> para llenar un quintal. '+
+      'Como te lo llevas mojado, el trabajo de fermentarlo y secarlo corre por tu cuenta, y el riesgo '+
+      'también: si llueve una semana, lo pierdes tú.</p>'+
+      '<h3>Seco</h3>'+
+      '<p>Ya pasó por el tendal. Pesa menos agua, así que con <b>'+num(bs,0)+' baldes</b> llenas el quintal. '+
+      'Aquí el que puso el trabajo fue el agricultor, y por eso tu ganancia por quintal es más chica: '+
+      'estás comprando algo que ya está listo.</p>'+
+      '<p class="aviso-g">Esa es la razón de que en Configuración tengas dos ganancias distintas, '+
+      'una para baba y otra para seco. No es un error: es el riesgo que estás corriendo en cada caso.</p>'+
+      glos([
+        ['Baba','Grano fresco con la pulpa. Sale así de la mazorca.'],
+        ['Fermentar','Dejar el grano tapado unos días para que tome sabor. Va antes del secado.'],
+        ['Balde','La medida de la zona. La app lo convierte a quintales para poder comparar.']
+      ]);
+  }},
+
+{ id:'hoy', t:'La pantalla de Hoy', d:'Qué dice cada número de la primera pantalla.',
+  cuerpo: function(){
+    var d = '<rect x="8" y="8" width="180" height="150" rx="14" '+
+        'style="fill:var(--card);stroke:var(--precio-borde)"/>'+
+      '<text x="24" y="30" style="font-size:8.5px;letter-spacing:.7px;fill:var(--tenue)">MÁXIMO A PAGAR HOY</text>'+
+      '<text x="24" y="60" style="font-size:23px;font-weight:800;fill:var(--oro)">$27,39</text>'+
+      '<text x="112" y="60" style="font-size:10px;fill:var(--suave)">/balde</text>'+
+      '<rect x="24" y="76" width="148" height="20" rx="7" style="fill:var(--card2);stroke:var(--linea)"/>'+
+      '<text x="34" y="90" style="font-size:9px;fill:var(--suave)">bolsa del 17 de diciembre</text>'+
+      '<rect x="24" y="104" width="70" height="42" rx="9" style="fill:var(--card2);stroke:var(--linea)"/>'+
+      '<text x="34" y="119" style="font-size:8px;fill:var(--tenue)">BABA</text>'+
+      '<text x="34" y="136" style="font-size:12px;font-weight:800;fill:var(--texto)">$27,39</text>'+
+      '<rect x="102" y="104" width="70" height="42" rx="9" style="fill:var(--card2);stroke:var(--linea)"/>'+
+      '<text x="112" y="119" style="font-size:8px;fill:var(--tenue)">SECO</text>'+
+      '<text x="112" y="136" style="font-size:12px;font-weight:800;fill:var(--texto)">$52,93</text>'+
+      dPunto(200, 52, '1') + dPunto(200, 88, '2') + dPunto(200, 126, '3')+
+      '<path d="M172 52 h18 M172 88 h18 M172 126 h18" '+
+        'style="stroke:var(--tenue);stroke-width:1.2;stroke-dasharray:3 3"/>'+
+      '<rect x="218" y="8" width="94" height="150" rx="12" '+
+        'style="fill:none;stroke:var(--linea);stroke-dasharray:4 4"/>'+
+      '<text x="265" y="76" text-anchor="middle" style="font-size:10px;fill:var(--tenue)">el resto de</text>'+
+      '<text x="265" y="90" text-anchor="middle" style="font-size:10px;fill:var(--tenue)">la pantalla</text>';
+    return '<p>Es la pantalla con la que vas a trabajar todos los días. Tiene tres números que '+
+      'importan y el resto es contexto.</p>'+
+      dib(170, d)+
+      '<ol class="lista-num">'+
+      '<li><b>El número grande.</b> El máximo que puedes pagar por balde de baba sin perder plata. '+
+      'Es el techo, no el precio que tienes que pagar: si consigues menos, esa diferencia es tuya.</li>'+
+      '<li><b>La fecha de la bolsa.</b> De qué día es el precio que está usando. Si dice una fecha '+
+      'vieja es que no pudo conectarse; tócala y puedes poner el valor a mano.</li>'+
+      '<li><b>Baba y seco.</b> El mismo cálculo para las dos formas de comprar, para que no tengas '+
+      'que hacer la cuenta en la cabeza cuando el agricultor llega con el grano ya secado.</li>'+
+      '</ol>'+
+      '<h3>Lo que viene más abajo</h3>'+
+      '<p>Bajando está en cuánto va la bolsa <b>en este momento</b> y cuánto se movió desde que abrió '+
+      '(ese número chiquito no cambia tu precio del día, es solo para que sepas para dónde va el mercado), '+
+      'el clima del tendal, tu inventario y lo que te deben.</p>'+
+      irGuia('v-inicio','Abrir la pantalla Hoy');
+  }},
+
+{ id:'comprar', t:'Registrar una compra', d:'Del agricultor al comprobante, paso por paso.',
+  cuerpo: function(){
+    var d = dChip(6, 20, 68, 'Agricultor') + dFlechaDer(78, 37) +
+            dChip(92, 20, 62, 'La compra') + dFlechaDer(158, 37) +
+            dChip(172, 20, 72, 'Comprobante') + dFlechaDer(248, 37) +
+            dChip(258, 20, 56, 'WhatsApp', '--verde')+
+            '<text x="160" y="78" text-anchor="middle" style="font-size:10.5px;fill:var(--tenue)">'+
+            'todo queda guardado en tu hoja de Google</text>';
+    return '<p>Se registra <b>después</b> de cerrar el trato, con el agricultor todavía ahí. '+
+      'Toma menos de un minuto y es lo que hace que todo lo demás funcione: el inventario, '+
+      'lo que debes, los reportes y el historial de cada agricultor.</p>'+
+      dib(96, d)+
+      '<h3>Los pasos</h3>'+
+      '<ol class="pasos">'+
+      '<li><b>Toca el botón de comprar</b> en la pantalla de Hoy.</li>'+
+      '<li><b>Elige al agricultor.</b> Si es nuevo, lo creas ahí mismo con el nombre y el teléfono. '+
+      'El teléfono vale la pena: es lo que después deja mandarle el comprobante y los avisos.</li>'+
+      '<li><b>Baba o seco</b>, y cuántos baldes o quintales. La app te muestra cuánto es en quintales '+
+      'y cuánto suma a pagar, con el precio que tú pongas.</li>'+
+      '<li><b>El número de la factura</b> que le vas a entregar del talonario. La primera vez lo copias '+
+      'del talonario; después la app ya sigue la cuenta sola y solo tienes que confirmar.</li>'+
+      '<li><b>Cuánto le pagaste.</b> Si le quedaste debiendo, la diferencia queda como saldo y aparece '+
+      'en la ficha del agricultor hasta que la pagues.</li>'+
+      '</ol>'+
+      '<h3>El comprobante</h3>'+
+      '<p>Al guardar, la app te ofrece un comprobante con el logo del negocio: los quintales, el precio, '+
+      'lo pagado y el saldo. Se manda por WhatsApp o se guarda como imagen. No reemplaza la factura de '+
+      'papel, la acompaña: es para que el agricultor tenga en el teléfono lo que se acordó.</p>'+
+      '<p class="aviso-g">Si te equivocaste, no registres la compra otra vez: queda doble y te infla el '+
+      'inventario y lo que debes. La corriges en la hoja de Google, desde Configuración, Base de datos.</p>'+
+      glos([
+        ['Saldo','Lo que le quedaste debiendo al agricultor de esa compra.'],
+        ['Anticipo','Plata que le adelantas antes de que entregue. Se descuenta cuando entrega.'],
+        ['Inventario','Los quintales que tienes guardados y todavía no has vendido.']
+      ]);
+  }}
+];
+</script>
+<script>
+ARTICULOS.push(
+
+{ id:'clima', t:'El clima y el tendal', d:'El arco del día, los temporizadores y la humedad.',
+  cuerpo: function(){
+    var c = E.config || {};
+    var d = '<path d="M40 140 A120 120 0 0 1 280 140" style="fill:none;stroke:var(--hueco);'+
+        'stroke-width:15;stroke-linecap:round"/>'+
+      '<path d="M40 140 A120 120 0 0 1 280 140" style="fill:none;stroke:var(--oro);'+
+        'stroke-width:15;stroke-linecap:round;stroke-dasharray:226 999"/>'+
+      '<path d="M40 140 A120 120 0 0 1 280 140" style="fill:none;stroke:var(--azul);'+
+        'stroke-width:15;stroke-dasharray:45 999;stroke-dashoffset:-283"/>'+
+      '<circle cx="197" cy="26" r="8" style="fill:var(--card);stroke:var(--oro);stroke-width:3.4"/>'+
+      '<text x="160" y="112" text-anchor="middle" style="font-size:22px;font-weight:800;fill:var(--texto)">4 h 20</text>'+
+      '<text x="160" y="130" text-anchor="middle" style="font-size:10.5px;fill:var(--suave)">de sol te quedan</text>'+
+      '<text x="34" y="158" style="font-size:10px;fill:var(--tenue)">6:12 salió</text>'+
+      '<text x="286" y="158" text-anchor="end" style="font-size:10px;fill:var(--tenue)">18:24 se va</text>'+
+      '<text x="238" y="24" style="font-size:9.5px;fill:var(--azul)">lluvia</text>';
+    return '<p class="aviso-g">Lo primero, para que no te confunda: <b>en el tendal no hay ningún '+
+      'aparato</b>. La app no mide nada en tu patio. Lo que hace es pedir el pronóstico del punto '+
+      'que tú marcaste, a un servicio de meteorología. Es la misma información del noticiero, '+
+      'pero de tu sector y en horas, no del país entero.</p>'+
+      dib(170, d, 'El arco es el día completo: lo dorado es el sol que ya pasó, lo azul es cuando entra el agua.')+
+      '<h3>Cómo se lee el arco</h3>'+
+      '<p>Va de la salida del sol, a la izquierda, a la puesta, a la derecha. La bolita es la hora '+
+      'en que estás. Lo dorado ya pasó; lo que queda sin pintar es el sol que te falta para secar. '+
+      'El pedazo azul es cuando el pronóstico dice que va a llover: si vas a tender grano, mejor '+
+      'antes de ese pedazo.</p>'+
+      '<h3>Los temporizadores</h3>'+
+      '<p>Debajo del arco hay dos relojes que van bajando solos: cuánto falta para que entre el agua '+
+      'y cuánto falta para que se acabe el sol. Están para una decisión concreta: '+
+      '<b>tiendo o no tiendo ahora</b>.</p>'+
+      '<h3>Marcar el tendal</h3>'+
+      '<p>El botón del mapa abre tu sector para que marques el tendal con el dedo. Sirve cuando el '+
+      'GPS del teléfono no coge, que en el campo pasa seguido. Mientras no lo marques, la app usa el '+
+      'sector que esté escrito en Configuración'+
+      (c.lugar_tendal ? ': hoy dice <b>'+esc(c.lugar_tendal)+'</b>' : '')+'.</p>'+
+      '<h3>La humedad</h3>'+
+      '<p>Al comprar seco le pones la humedad que trae el grano y la app descuenta esas libras, '+
+      'porque esa agua se va a ir en el tendal y no es cacao. Un saco de 100 libras al 10% de humedad '+
+      'se paga como 90 libras.</p>'+
+      glos([
+        ['Pronóstico','Lo que se espera que pase, no lo que está pasando. Puede fallar.'],
+        ['Milímetro de lluvia','Cuánta agua cae. 0,15 es llovizna; 0,5 ya es aguacero.'],
+        ['Humedad','Qué tanto del peso es agua. El grano bien seco anda por el 7%.']
+      ])+
+      irGuia('v-inicio','Ver el clima de hoy');
+  }},
+
+{ id:'factura', t:'El facturero y el comprobante', d:'Cómo se enlaza el talonario de imprenta con la app.',
+  cuerpo: function(){
+    var c = E.config || {};
+    var serie = String(c.serie_comprobante || '001-001');
+    var d = '<rect x="8" y="14" width="130" height="78" rx="11" style="fill:var(--card2);stroke:var(--linea)"/>'+
+      '<text x="73" y="34" text-anchor="middle" style="font-size:9.5px;letter-spacing:.6px;fill:var(--tenue)">TALONARIO</text>'+
+      '<text x="73" y="58" text-anchor="middle" style="font-size:12px;font-weight:800;fill:var(--texto)">'+esc(serie)+'</text>'+
+      '<text x="73" y="76" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--oro)">000000413</text>'+
+      '<rect x="182" y="14" width="130" height="78" rx="11" style="fill:var(--card2);stroke:var(--verde)"/>'+
+      '<text x="247" y="34" text-anchor="middle" style="font-size:9.5px;letter-spacing:.6px;fill:var(--tenue)">CACAOPRO</text>'+
+      '<text x="247" y="58" text-anchor="middle" style="font-size:12px;font-weight:800;fill:var(--texto)">'+esc(serie)+'</text>'+
+      '<text x="247" y="76" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--oro)">000000413</text>'+
+      '<circle cx="160" cy="53" r="15" style="fill:var(--verde);opacity:.18;stroke:var(--verde)"/>'+
+      '<path d="M153 53 l5 5 9-10" style="fill:none;stroke:var(--verde);stroke-width:2.2;'+
+        'stroke-linecap:round;stroke-linejoin:round"/>'+
+      '<text x="160" y="110" text-anchor="middle" style="font-size:10.5px;fill:var(--suave)">'+
+        'el mismo número en los dos lados</text>';
+    return '<p>Tu facturero viene de imprenta con los números ya impresos. La app no los inventa: '+
+      '<b>los sigue</b>. La idea es que el papel que le queda al agricultor y lo que queda guardado '+
+      'en la app sean el mismo documento.</p>'+
+      dib(124, d)+
+      '<h3>La primera vez</h3>'+
+      '<p>En tu primera compra la app te pide que mires el talonario y escribas el número de la '+
+      'factura que vas a llenar. Ese es el único dato que tienes que copiar a mano.</p>'+
+      '<h3>De ahí en adelante</h3>'+
+      '<p>La app te propone el siguiente y tú solo confirmas que coincide con el talonario. Si no '+
+      'coincide, lo cambias y la app sigue desde ahí. Te avisa en dos casos:</p>'+
+      '<ul class="lista-g">'+
+      '<li><b>Número repetido.</b> Si ese número ya está en otra compra, no te deja guardar y te dice '+
+      'a quién se lo diste y cuándo. Eso evita el error más caro del talonario: dos agricultores con '+
+      'la misma factura.</li>'+
+      '<li><b>Números saltados.</b> Si pasas de la 413 a la 418, te avisa que quedaron cuatro sin usar, '+
+      'por si anulaste unas o por si te equivocaste al escribir.</li>'+
+      '</ul>'+
+      '<h3>Qué es la serie</h3>'+
+      '<p>Son los dos grupos de números antes del largo: '+esc(serie)+'. El primero es el '+
+      'establecimiento y el segundo el punto de emisión. Vienen impresos en tu talonario y se escriben '+
+      'una sola vez, en Configuración, Documentos y guía.</p>'+
+      '<p class="aviso-g">El comprobante que genera la app <b>no es una factura electrónica del SRI</b> '+
+      'y lo dice al pie. Para emitir factura electrónica hace falta RUC, firma digital y autorización '+
+      'del SRI. Esto es un respaldo del trato, no un documento tributario. Además, cuando le compras a '+
+      'un agricultor sin RUC, el documento que corresponde es una liquidación de compra, no una factura.</p>'+
+      glos([
+        ['Serie','Los dos grupos de números antes del número largo. Identifican el local y la caja.'],
+        ['Anular','Dañar una factura y no usarla. El número se pierde, por eso la app te avisa del salto.'],
+        ['SRI','El Servicio de Rentas Internas, donde se declaran los impuestos.']
+      ]);
+  }},
+
+{ id:'clientes', t:'Tus agricultores y el score', d:'Qué mide el puntaje y qué es el riesgo de fuga.',
+  cuerpo: function(){
+    var d = dBarra(4,  'Qué tan reciente te vendió', 40, 40, '--verde') +
+            dBarra(48, 'Cuántas veces te ha vendido', 30, 40, '--oro') +
+            dBarra(92, 'Cuánto volumen te trae',      30, 40, '--azul') +
+            '<rect x="8" y="146" width="240" height="12" rx="6" style="fill:var(--hueco)"/>'+
+            '<rect x="8" y="146" width="96" height="12" rx="6" style="fill:var(--cacao)"/>'+
+            '<rect x="104" y="146" width="72" height="12" style="fill:var(--tenue)"/>'+
+            '<rect x="176" y="146" width="72" height="12" rx="6" style="fill:var(--oro)"/>'+
+            '<text x="40" y="174" style="font-size:9.5px;fill:var(--tenue)">Bronce</text>'+
+            '<text x="118" y="174" style="font-size:9.5px;fill:var(--tenue)">Plata</text>'+
+            '<text x="200" y="174" style="font-size:9.5px;fill:var(--tenue)">Oro</text>'+
+            '<text x="262" y="156" style="font-size:11px;font-weight:800;fill:var(--texto)">100</text>';
+    return '<p>Cada agricultor tiene una ficha con todo lo que te ha vendido. El <b>score</b> es un '+
+      'puntaje de 0 a 100 que resume esa relación en un número, para que sepas a quién llamar primero '+
+      'cuando tengas plata o cuando necesites llenar un camión.</p>'+
+      dib(182, d, 'Los tres pedazos del puntaje y los tres niveles.')+
+      '<h3>De qué está hecho</h3>'+
+      '<ul class="lista-g">'+
+      '<li><b>40 puntos por lo reciente.</b> Mientras más fresca la última entrega, más puntos. '+
+      'Es lo que más pesa, porque un agricultor que te vendía mucho hace seis meses hoy le está '+
+      'vendiendo a otro.</li>'+
+      '<li><b>30 puntos por frecuencia.</b> Cuántas veces te ha vendido. Cinco entregas o más llenan '+
+      'este pedazo.</li>'+
+      '<li><b>30 puntos por volumen.</b> Cuántos quintales te trae, comparado con el que más te trae.</li>'+
+      '</ul>'+
+      '<p>De 70 para arriba es <b>Oro</b>, de 40 a 69 <b>Plata</b>, y debajo de 40 <b>Bronce</b>. '+
+      'Bronce no quiere decir malo: casi siempre quiere decir nuevo o esporádico.</p>'+
+      '<h3>El riesgo de fuga</h3>'+
+      '<p>La app aprende cada cuántos días suele venderte cada agricultor. Si ya pasó más del doble '+
+      'de ese tiempo, lo marca en <b>riesgo alto</b>: lo más probable es que le esté vendiendo a otro '+
+      'intermediario. Ahí es donde una llamada todavía sirve de algo.</p>'+
+      glos([
+        ['Score','El puntaje de 0 a 100. No es una nota de la persona, es qué tan activa está la relación.'],
+        ['Riesgo de fuga','Que el agricultor se esté yendo con otro comprador.'],
+        ['Intervalo','Cada cuántos días suele entregarte. La app lo saca de tu propio historial.']
+      ])+
+      irGuia('v-clientes','Abrir mis agricultores');
+  }},
+
+{ id:'mercado', t:'Las palabras del mercado', d:'RSI, media de 20 días, volatilidad y tendencia.',
+  cuerpo: function(){
+    var d = '<polyline points="10,92 40,76 70,98 100,62 130,70 160,44 190,58 220,36 250,48 280,28 310,34" '+
+        'style="fill:none;stroke:var(--oro);stroke-width:2.2;stroke-linejoin:round"/>'+
+      '<polyline points="10,96 70,88 130,76 190,62 250,50 310,40" '+
+        'style="fill:none;stroke:var(--azul);stroke-width:2;stroke-dasharray:5 4"/>'+
+      '<text x="12" y="118" style="font-size:10px;fill:var(--oro)">el precio, día por día</text>'+
+      '<text x="12" y="132" style="font-size:10px;fill:var(--azul)">la media de 20 días</text>'+
+      '<text x="310" y="20" text-anchor="end" style="font-size:9.5px;fill:var(--tenue)">hoy</text>';
+    return '<p>El módulo de Mercado tiene palabras que se usan en la bolsa. Ninguna te dice qué hacer; '+
+      'todas sirven para lo mismo: saber si vale la pena esperar unos días o vender ya.</p>'+
+      dib(140, d)+
+      '<h3>Media de 20 días</h3>'+
+      '<p>El precio promedio de las últimas veinte ruedas. Sirve para no asustarse con un solo día: '+
+      'si el precio de hoy está por encima de la media, el mercado viene subiendo; si está por debajo, '+
+      'viene bajando.</p>'+
+      '<h3>RSI</h3>'+
+      '<p>Un número de 0 a 100 que dice si el precio subió o bajó demasiado rápido. Arriba de 70 se '+
+      'considera <b>sobrecomprado</b>: subió mucho de golpe y suele corregir. Abajo de 30, '+
+      '<b>sobrevendido</b>: cayó mucho y suele rebotar. Entre 30 y 70 no dice gran cosa.</p>'+
+      '<h3>Volatilidad</h3>'+
+      '<p>Qué tanto brinca el precio de un día para otro. Volatilidad alta quiere decir que mañana '+
+      'puede estar bastante más arriba o más abajo: con el grano en la mano, es razón para no '+
+      'demorarse. Volatilidad baja quiere decir que el precio está quieto y no ganas nada esperando.</p>'+
+      '<h3>Tendencia</h3>'+
+      '<p>El resumen de todo lo anterior en una palabra: alcista si viene subiendo, bajista si viene '+
+      'bajando, lateral si está quieto.</p>'+
+      '<p class="aviso-g">Nada de esto adivina el futuro. Son maneras de resumir lo que ya pasó. '+
+      'El cacao se mueve por cosechas, clima en África y noticias, y ninguna cuenta ve eso venir.</p>'+
+      glos([
+        ['Rueda','Un día de negociación en la bolsa. El cacao se negocia de 4:45 a 13:30, hora de Ecuador.'],
+        ['Sobrecomprado','Subió muy rápido y puede corregir a la baja.'],
+        ['Alcista / bajista','Que viene subiendo / que viene bajando.']
+      ])+
+      irGuia('v-mercado','Abrir Mercado');
+  }}
+
+);
+</script>
+<script>
+/* ===================== LA GUÍA EN PANTALLA =====================
+   Vive dentro de Configuración y funciona como el teléfono: una lista de
+   artículos, se toca uno y se abre; la flecha de arriba vuelve a la lista. */
+
+var GUIA_ART = null;   // qué artículo está abierto; null es la lista
+
+function articuloDe(id){
+  for (var i = 0; i < ARTICULOS.length; i++) if (ARTICULOS[i].id === id) return ARTICULOS[i];
+  return null;
+}
+function tituloGuia(){
+  var a = GUIA_ART && articuloDe(GUIA_ART);
+  return a ? a.t : 'Guía de uso';
+}
+function abrirArticulo(id){ GUIA_ART = id; pintarConfig(); window.scrollTo(0,0); }
+
+function seccionGuiaApp(){
+  var a = GUIA_ART && articuloDe(GUIA_ART);
+  if (a) {
+    var cuerpo = '';
+    try { cuerpo = a.cuerpo(); }
+    catch (e) { cuerpo = '<p class="nota">No se pudo armar este capítulo.</p>'; }
+    return '<div class="card cfg-grupo art">'+cuerpo+'</div>';
+  }
+  var url = String((E.config || {}).carpeta_guias || '').trim();
+  var lista = ARTICULOS.map(function(g, i){
+    return '<button class="guia" onclick="abrirArticulo(\''+g.id+'\')">'+
+      '<span class="n">'+(i+1)+'</span>'+
+      '<span class="gx"><span class="t">'+esc(g.t)+'</span>'+
+      '<span class="d">'+esc(g.d)+'</span></span>'+
+      '<span class="cfg-flecha">&#8250;</span></button>';
+  }).join('');
+  return '<div class="card cfg-grupo">'+
+    '<p class="nota" style="margin:0 0 12px">Esta guía viene dentro de la app: '+
+    'siempre es la de la versión que tienes instalada (v'+VERSION_APP+'). '+
+    'No gasta datos y funciona sin señal.</p>'+
+    '<div class="guias">'+lista+'</div>'+
+    (url
+      ? '<a class="btn-secundario" style="display:block;text-align:center;margin-top:14px" '+
+        'href="'+esc(url)+'" target="_blank" rel="noopener">Ver también los videos</a>'
+      : '')+'</div>';
+}
+
+/* ---------- novedades ---------- */
+
+function seccionNovedades(){
+  marcarVersionVista();
+  var filas = NOVEDADES.map(function(n, i){
+    var puntos = n.p.map(function(t){ return '<li>'+esc(t)+'</li>'; }).join('');
+    return '<div class="nov'+(i === 0 ? ' ahora' : '')+'">'+
+      '<div class="nv">v'+esc(n.v)+(i === 0 ? ' <span class="etq-nueva">la que tienes</span>' : '')+
+      '<span class="nf">'+esc(fechaNovedad(n.f))+'</span></div>'+
+      '<div class="nt">'+esc(n.t)+'</div>'+
+      '<ul class="np">'+puntos+'</ul></div>';
+  }).join('');
+  return '<div class="card cfg-grupo"><p class="nota" style="margin:0 0 14px">'+
+    'Lo que fue cambiando, de lo más nuevo a lo más viejo.</p>'+filas+'</div>';
+}
+
+/* Nombre propio: js.html ya tiene su fechaCorta y una tapaba a la otra.
+   Aquí se quiere el día y el mes cortos: 17 dic. */
+function fechaNovedad(iso){
+  try {
+    return new Date(iso + 'T12:00:00').toLocaleDateString('es-EC', { day:'numeric', month:'short' });
+  } catch (e) { return iso; }
+}
+
+/* Qué versión vio por última vez. Se guarda en el aparato: si abre la app en
+   el teléfono y en la computadora, cada uno avisa una vez. */
+function versionVista(){ return cache('version_vista'); }
+function marcarVersionVista(){
+  if (versionVista() !== VERSION_APP) { cache('version_vista', VERSION_APP); pintarAviso(); pintarConfig(); }
+}
+function hayNovedad(){ return versionVista() !== VERSION_APP; }
+
+/* El aviso de la pantalla de inicio. No es una ventana que tape la app: es una
+   tira arriba del precio, que se quita sola al verla o al tocar la equis.
+   En el campo, una ventana modal a media mañana es un estorbo. */
+function pintarAviso(){
+  var caja = $('aviso-nuevo'); if (!caja) return;
+  if (!hayNovedad()) { caja.innerHTML = ''; return; }
+  var n = NOVEDADES[0] || {};
+  caja.innerHTML = '<div class="aviso-nuevo">'+
+    '<div class="an-tx"><div class="an-t">Hay algo nuevo · v'+esc(VERSION_APP)+'</div>'+
+    '<div class="an-d">'+esc(n.t || 'Se actualizó la app')+'</div></div>'+
+    '<button class="an-ver" onclick="verNovedades()">Ver</button>'+
+    '<button class="an-x" onclick="descartarAviso()" title="Quitar">&#10005;</button></div>';
+}
+function verNovedades(){ irA('v-config'); abrirSeccionCfg('novedades'); }
+function descartarAviso(){ cache('version_vista', VERSION_APP); pintarAviso(); }
+</script>
+<script>
+/* Atajo desde «Más»: entra directo a la lista de capítulos. */
+function abrirGuiaUso(){ irA('v-config'); abrirSeccionCfg('guia'); }
+</script>

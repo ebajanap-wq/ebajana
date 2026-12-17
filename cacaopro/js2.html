@@ -721,10 +721,10 @@ var CFG_GRUPOS = [
     ['alerta_lluvia_prob','Avisar si la lluvia pasa de (%)','Solo para el resumen de los pr\u00f3ximos d\u00edas y el correo','numero'],
     ['alerta_lluvia_horas','Horas de anticipación del aviso','Con cuánto tiempo quieres que te avise','numero']
   ]},
-  { t:'Documentos y guía', d:'el comprobante del agricultor y dónde están los videos', campos:[
+  { t:'Documentos y guía', d:'el comprobante del agricultor y el facturero', campos:[
       ['ruc','RUC del negocio','Sale en la cabecera del comprobante','texto'],
       ['serie_comprobante','Serie del comprobante','Establecimiento y punto de emisión, por ejemplo 001-001','texto'],
-      ['carpeta_guias','Enlace a la carpeta de videos','El Drive donde están los siete capítulos de la guía','texto']
+      ['carpeta_guias','Enlace a los videos (opcional)','La guía escrita ya viene en la app. Esto es por si además quieres los videos en Drive','texto']
   ]},
   { t:'Avisos por correo', d:'el resumen que llega cada día', campos:[
     ['email_alertas','Correo para alertas diarias','Déjalo vacío si no quieres correos','correo'],
@@ -737,19 +737,6 @@ function cfgClaves(){
   CFG_GRUPOS.forEach(function(g){ g.campos.forEach(function(c){ out.push(c[0]); }); });
   return out;
 }
-
-/* Los catorce capítulos de la guía en video, en el orden del video.
-   El enlace de la carpeta vive en Configuración para poder cambiarlo sin
-   tocar el código. */
-var GUIAS = [
-  ['De dónde sale el precio',   'La bolsa de Nueva York, cómo se pasa de toneladas a quintales y qué se queda el exportador.'],
-  ['Baba y seco',               'Los dos cálculos: 7 baldes de baba o 4 de seco por quintal, y tu ganancia en cada uno.'],
-  ['La pantalla Hoy',           'Qué dice cada tarjeta y cuál es el máximo que puedes pagar sin perder.'],
-  ['Registrar una compra',      'Paso a paso: agricultor, unidad, precio, lo que le pagaste y el saldo.'],
-  ['El clima y el secado',      'El arco del día, cuándo entra el agua y el descuento por humedad.'],
-  ['Tus clientes y el score',   'Qué mide el score, qué es el riesgo de fuga y cuánto cuesta perder a un agricultor.'],
-  ['Las palabras del mercado',  'RSI, media de 20 días, volatilidad y pronóstico, explicadas sin tecnicismos.']
-];
 
 /* ===================== CONFIGURACIÓN POR SECCIONES =====================
    Eran catorce tarjetas una debajo de otra y había que bajar media pantalla
@@ -768,23 +755,66 @@ var CFG_EXTRA_ANTES = [
   ['pantalla', 'Pantalla', 'colores y tamaño de letra, en este aparato']
 ];
 var CFG_EXTRA_DESPUES = [
-  ['guia',   'Guía en video',  'los siete capítulos que explican la app'],
-  ['datos',  'Base de datos',  'dónde queda todo guardado'],
-  ['acerca', 'Acerca de',      'versión, fuentes de los datos y firma']
+  ['guia',      'Guía de uso', 'cómo funciona la app, explicada con dibujos'],
+  ['novedades', 'Novedades',   'qué cambió en cada actualización'],
+  ['datos',     'Base de datos', 'dónde queda todo guardado'],
+  ['acerca',    'Acerca de',   'versión, fuentes de los datos y firma']
 ];
 
 function filaSeccion(id, titulo, detalle){
+  // el puntito del teléfono: solo en Novedades y solo mientras no la haya visto
+  var punto = (id==='novedades' && hayNovedad()) ? '<span class="cfg-punto"></span>' : '';
   return '<button class="cfg-item" onclick="abrirSeccionCfg(\''+id+'\')">'+
-    '<span class="cfg-item-tx"><span class="t">'+esc(titulo)+'</span>'+
+    '<span class="cfg-item-tx"><span class="t">'+esc(titulo)+punto+'</span>'+
     '<span class="d">'+esc(detalle)+'</span></span>'+
     '<span class="cfg-flecha">&#8250;</span></button>';
 }
 
+/* Los ajustes del teléfono no son una lista corrida: son bloques con un
+   titulito encima, agrupados por de qué tratan. Lo mismo aquí. Cada bloque
+   nombra sus secciones por el título del grupo (o por el id, si es de las que
+   no son campos), así que cambiar el orden de CFG_GRUPOS no rompe nada. */
+var CFG_BLOQUES = [
+  ['Este aparato',    ['pantalla']],
+  ['Tu negocio',      ['Tu negocio', 'Documentos y guía']],
+  ['Cómo se calcula', ['Precio y ganancia', 'Al comprar', 'Actualización']],
+  ['Tendal y avisos', ['Tendal y clima', 'Avisos por correo']],
+  ['Ayuda',           ['guia', 'novedades']],
+  ['La app',          ['datos', 'acerca']]
+];
+
+/* Devuelve [id, título, detalle] de una sección, buscada por el título del
+   grupo o por su id. */
+function seccionPorNombre(n){
+  for(var i=0;i<CFG_GRUPOS.length;i++)
+    if(CFG_GRUPOS[i].t === n) return ['g'+i, CFG_GRUPOS[i].t, CFG_GRUPOS[i].d];
+  var sueltas = CFG_EXTRA_ANTES.concat(CFG_EXTRA_DESPUES);
+  for(var j=0;j<sueltas.length;j++) if(sueltas[j][0] === n) return sueltas[j];
+  return null;
+}
+
 function listaConfig(){
-  var filas = CFG_EXTRA_ANTES.map(function(e){ return filaSeccion(e[0], e[1], e[2]); });
-  CFG_GRUPOS.forEach(function(g, i){ filas.push(filaSeccion('g'+i, g.t, g.d)); });
-  CFG_EXTRA_DESPUES.forEach(function(e){ filas.push(filaSeccion(e[0], e[1], e[2])); });
-  return '<div class="card cfg-lista">'+filas.join('')+'</div>';
+  var usadas = {}, html = '';
+  CFG_BLOQUES.forEach(function(b){
+    var filas = b[1].map(function(n){
+      var s = seccionPorNombre(n);
+      if(!s) return '';
+      usadas[s[0]] = true;
+      return filaSeccion(s[0], s[1], s[2]);
+    }).join('');
+    if(filas) html += '<div class="cfg-tit">'+esc(b[0])+'</div>'+
+                      '<div class="card cfg-lista">'+filas+'</div>';
+  });
+  /* Red de seguridad: si algún día se agrega un grupo nuevo y se olvida meterlo
+     en un bloque, no desaparece de la pantalla, cae aquí abajo. */
+  var sobran = [];
+  CFG_GRUPOS.forEach(function(g, i){ if(!usadas['g'+i]) sobran.push(filaSeccion('g'+i, g.t, g.d)); });
+  CFG_EXTRA_ANTES.concat(CFG_EXTRA_DESPUES).forEach(function(e){
+    if(!usadas[e[0]]) sobran.push(filaSeccion(e[0], e[1], e[2]));
+  });
+  if(sobran.length) html += '<div class="cfg-tit">Otros</div>'+
+                            '<div class="card cfg-lista">'+sobran.join('')+'</div>';
+  return html;
 }
 
 function seccionCampos(g){
@@ -819,20 +849,6 @@ function seccionPantalla(){
     '<p class="nota" id="nota-tema">—</p></div>';
 }
 
-function seccionGuia(){
-  var url = String(E.config.carpeta_guias||'').trim();
-  var lista = GUIAS.map(function(g, i){
-    return '<div class="guia"><span class="n">'+(i+1)+'</span>'+
-      '<div><div class="t">'+esc(g[0])+'</div><div class="d">'+esc(g[1])+'</div></div></div>';
-  }).join('');
-  return '<div class="card cfg-grupo"><div class="guias">'+lista+'</div>'+
-    (url
-      ? '<a class="btn-primario" style="display:block;text-align:center;margin-top:12px" '+
-        'href="'+esc(url)+'" target="_blank" rel="noopener">Ver los videos</a>'
-      : '<p class="nota" style="margin-top:12px">Pega el enlace de la carpeta en '+
-        '«Documentos y guía» y aparecerá aquí el botón.</p>')+'</div>';
-}
-
 function seccionDatos(){
   return '<div class="card cfg-grupo">'+
     '<p class="nota">Todo se guarda en tu hoja de Google Sheets. Puedes abrirla, '+
@@ -842,19 +858,22 @@ function seccionDatos(){
 
 function seccionAcerca(){
   return '<div class="card cfg-grupo">'+
-    '<p class="nota">CacaoPro v1.5 · precios de ICE Nueva York, contrato '+
+    '<p class="nota">CacaoPro v'+VERSION_APP+' · precios de ICE Nueva York, contrato '+
     '<span id="cfg-contrato">—</span> · clima de Open-Meteo · noticias de Google News.</p>'+
+    '<button class="btn-secundario" onclick="abrirSeccionCfg(\'novedades\')">Ver qué cambió en esta versión</button>'+
     '<div class="firma"><div class="f1">Desarrollado por Elías Bajaña</div>'+
     '<div class="f2">Hecho para Sebastián · Ecuador, 2026</div></div></div>';
 }
 
-function abrirSeccionCfg(id){ CFG_SECCION = id; pintarConfig(); window.scrollTo(0,0); }
+function abrirSeccionCfg(id){ CFG_SECCION = id; GUIA_ART = null; pintarConfig(); window.scrollTo(0,0); }
 
 /* La flecha de arriba hace lo que se espera en un teléfono: si hay una sección
    abierta vuelve a la lista; si ya estás en la lista, sale de Configuración. */
 function atrasConfig(){
-  if(CFG_SECCION){ CFG_SECCION = null; pintarConfig(); window.scrollTo(0,0); }
-  else irA('v-mas');
+  if(CFG_SECCION==='guia' && GUIA_ART){ GUIA_ART = null; }
+  else if(CFG_SECCION){ CFG_SECCION = null; }
+  else { irA('v-mas'); return; }
+  pintarConfig(); window.scrollTo(0,0);
 }
 
 function pintarConfig(){
@@ -872,7 +891,8 @@ function pintarConfig(){
     var g = CFG_GRUPOS[+id.slice(1)];
     titulo = g.t; html = seccionCampos(g);
   } else if(id==='pantalla'){ titulo='Pantalla'; html=seccionPantalla(); }
-  else if(id==='guia'){      titulo='Guía en video'; html=seccionGuia(); }
+  else if(id==='guia'){      titulo=tituloGuia();   html=seccionGuiaApp(); }
+  else if(id==='novedades'){ titulo='Novedades';    html=seccionNovedades(); }
   else if(id==='datos'){     titulo='Base de datos'; html=seccionDatos(); }
   else if(id==='acerca'){    titulo='Acerca de';     html=seccionAcerca(); }
   else { CFG_SECCION=null; pintarConfig(); return; }
