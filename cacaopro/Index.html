@@ -84,9 +84,10 @@
 
     <div class="grid-2">
       <div class="card mini-card">
-        <div class="etiqueta">Bolsa ICE Nueva York</div>
+        <div class="etiqueta" id="ice-etiqueta">Bolsa al abrir</div>
         <div class="valor" id="ice-precio">—</div>
         <div class="delta" id="ice-var">—</div>
+        <div class="ice-ahora" id="ice-ahora">—</div>
         <div class="spark" id="spark-ice"></div>
       </div>
       <div class="card mini-card">
@@ -261,53 +262,12 @@
   <!-- ============ CONFIGURACIÓN ============ -->
   <section class="vista" id="v-config">
     <div class="cfg-cab">
-      <button class="volver" onclick="irA('v-mas')" title="Volver">&#8592;</button>
-      <h1>Configuración</h1>
+      <button class="volver" id="cfg-volver" onclick="atrasConfig()" title="Volver">&#8592;</button>
+      <h1 id="cfg-titulo">Configuración</h1>
     </div>
-
-    <div class="card cfg-grupo">
-      <div class="cab"><h2>Pantalla</h2><span class="de-que">cómo se ve, en este aparato</span></div>
-      <label style="text-transform:none;letter-spacing:0;color:var(--texto);font-weight:650;font-size:calc(12px * var(--esc))">Colores
-        <span class="ayuda" style="font-size:calc(11px * var(--esc));color:var(--tenue);font-weight:400">De día, al sol, el fondo claro se lee mucho mejor</span>
-      </label>
-      <div class="seg tres" id="seg-tema">
-        <button data-tema="auto">Automático</button>
-        <button data-tema="dia">Día</button>
-        <button data-tema="noche">Noche</button>
-      </div>
-      <label style="text-transform:none;letter-spacing:0;color:var(--texto);font-weight:650;font-size:calc(12px * var(--esc));margin-top:12px">Tamaño de letra</label>
-      <div class="seg tres" id="seg-letra">
-        <button data-letra="1">Normal</button>
-        <button data-letra="1.12">Grande</button>
-        <button data-letra="1.26">Muy grande</button>
-      </div>
-      <div class="muestra">
-        <div class="m1">Así se va a ver: $26,50 el balde</div>
-        <div class="m2">Luis Mendoza · hace 3 días · 84,5 qq en total</div>
-      </div>
-      <p class="nota" id="nota-tema">—</p>
-    </div>
-
-    <div id="cfg-grupos"></div>
-
-    <div class="guardar-fijo">
-      <button class="btn-primario" onclick="guardarConfig()">Guardar configuración</button>
-    </div>
-
-    <div class="card cfg-grupo">
-      <div class="cab"><h2>Base de datos</h2><span class="de-que">dónde queda todo guardado</span></div>
-      <p class="nota">Todo se guarda en tu hoja de Google Sheets. Puedes abrirla, editarla o respaldarla cuando quieras.</p>
-      <a class="btn-secundario" id="link-sheet" target="_blank">Abrir Google Sheets</a>
-    </div>
-
-    <div class="card cfg-grupo">
-      <div class="cab"><h2>Acerca de</h2></div>
-      <p class="nota">CacaoPro v1.5 · precios de ICE Nueva York, contrato <span id="cfg-contrato">—</span> · clima de Open-Meteo · noticias de Google News.</p>
-      <div class="firma">
-        <div class="f1">Desarrollado por Elías Bajaña</div>
-        <div class="f2">Hecho para Sebastián · Ecuador, 2026</div>
-      </div>
-    </div>
+    <!-- Todo el contenido lo arma pintarConfig(): o la lista de secciones,
+         o una sola sección abierta. Así la pantalla no es un rollo largo. -->
+    <div id="cfg-cuerpo"></div>
   </section>
 
 </main>

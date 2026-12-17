@@ -56,6 +56,7 @@ var CONFIG_DEFAULT = [
   ['email_alertas',           '',    'Correo para el resumen diario (dejar vacío para no enviar)'],
   ['alerta_var_pct',          3,     'Variación diaria de la bolsa que dispara una alerta (%)'],
   ['nombre_negocio',          'Acopio de Cacao', 'Nombre que aparece en los mensajes de WhatsApp'],
+  ['minutos_actualizar',      '30',  'Cada cuantos minutos vuelve a buscar el precio de la bolsa'],
   ['ruc',                     '',    'RUC del negocio, para el comprobante que recibe el agricultor'],
   ['serie_comprobante',       '001-001','Serie del comprobante: establecimiento y punto de emision'],
   ['nombre_responsable',      'Sebastián',       'Quien firma los mensajes de WhatsApp'],
@@ -295,6 +296,20 @@ function config_() {
  * Serie histórica diaria del cacao en ICE Nueva York (USD por tonelada).
  * Fuente principal: Yahoo Finance (CC=F). Respaldo: Stooq.
  */
+/* Cada cuanto se vuelve a preguntar a la bolsa. El limite de abajo no es un
+   capricho: el cacao de ICE Nueva York solo se negocia de 4:45 a 13:30 hora de
+   Ecuador, y fuera de eso no hay nada nuevo que traer. Ademas el numero que
+   usa Sebastian es la apertura, que queda fija a las 4:45 y ya no cambia en
+   todo el dia: preguntar cada minuto no la movería. Lo que si se mueve es el
+   ultimo negociado, que la app muestra aparte, como referencia.
+   El maximo es el de CacheService: seis horas. */
+function minutosActualizar_(cfg) {
+  var m = num_((cfg || config_()).minutos_actualizar, 30);
+  if (m < 15) m = 15;
+  if (m > 360) m = 360;
+  return Math.round(m);
+}
+
 function serieMercado_(forzar) {
   var cache = CacheService.getScriptCache();
   if (!forzar) {
@@ -310,7 +325,7 @@ function serieMercado_(forzar) {
     var hist = leer_(HOJAS.PRECIOS).filter(function (p) { return p.ice_usd_t; });
     serie = hist.map(function (p) { return { fecha: p.fecha, cierre: num_(p.ice_usd_t) }; });
   }
-  if (serie && serie.length) cache.put('serie_cacao', JSON.stringify(serie), 1800);
+  if (serie && serie.length) cache.put('serie_cacao', JSON.stringify(serie), minutosActualizar_() * 60);
   return serie || [];
 }
 
@@ -325,12 +340,15 @@ function fuenteYahoo_() {
   var r = j.chart.result[0];
   var t = r.timestamp || [];
   var c = r.indicators.quote[0].close || [];
+  var a = r.indicators.quote[0].open || [];
   var out = [];
   for (var i = 0; i < t.length; i++) {
     if (c[i] == null) continue;
     out.push({
       fecha: Utilities.formatDate(new Date(t[i] * 1000), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
-      cierre: Math.round(c[i] * 100) / 100
+      cierre: Math.round(c[i] * 100) / 100,
+      // La apertura es la que fija lo que Sebastian paga; ver precioBase_.
+      apertura: a[i] == null ? null : Math.round(a[i] * 100) / 100
     });
   }
   return out;
@@ -347,7 +365,8 @@ function fuenteStooq_() {
     if (p.length < 5 || !p[0]) continue;
     var cierre = parseFloat(p[4]);
     if (isNaN(cierre)) continue;
-    out.push({ fecha: p[0], cierre: cierre });
+    var ap = parseFloat(p[1]);              // Fecha,Apertura,Maximo,Minimo,Cierre,Volumen
+    out.push({ fecha: p[0], cierre: cierre, apertura: isNaN(ap) ? null : ap });
   }
   return out.slice(-260);
 }
@@ -418,6 +437,22 @@ function prediccion_(cierres) {
   };
 }
 
+/* El precio con el que Sebastian compra es el de la APERTURA del dia, no el
+   ultimo negociado. Asi trabaja el: el exportador le cotiza en la manana con
+   el valor con que abrio la bolsa, y ese queda fijo todo el dia aunque el
+   mercado despues suba o baje. Si lo moviera el ultimo precio, dos agricultores
+   que llegan el mismo dia recibirian precios distintos por el mismo cacao.
+
+   El analisis (medias, tendencia, rango) sigue hecho con los cierres, que es
+   lo correcto: un cierre resume la sesion entera, una apertura no.
+
+   Si un dia la fuente no trae apertura, se usa el cierre de ese dia. */
+function precioBase_(serie) {
+  if (!serie || !serie.length) return 0;
+  var u = serie[serie.length - 1];
+  return num_(u.apertura) || num_(u.cierre);
+}
+
 function analizarMercado_(serie) {
   var cierres = serie.map(function (p) { return p.cierre; });
   var ult = cierres[cierres.length - 1];
@@ -453,8 +488,12 @@ function analizarMercado_(serie) {
     motivo = 'Mercado lateral. Mantén tu ritmo normal de compra y cuida el margen.';
   }
 
+  var ap = precioBase_(serie);
   return {
     ultimo: r2_(ult),
+    apertura: r2_(ap),
+    // cuanto se ha movido la bolsa desde que abrio: lo que Sebastian NO cobra hoy
+    desde_apertura_pct: ap ? r2_((ult / ap - 1) * 100) : 0,
     anterior: r2_(ant),
     var_pct: r2_((ult / ant - 1) * 100),
     sma7: s7 ? r2_(s7) : null,
@@ -524,7 +563,8 @@ function calcularPrecios_(iceUsdT, cfg, fechaBolsa, origen) {
  */
 function preciosDelDia_(an, cfg) {
   cfg = cfg || config_();
-  var ice = num_(an && an.ultimo);
+  // la apertura manda; si por lo que sea no vino, el ultimo negociado
+  var ice = num_(an && an.apertura) || num_(an && an.ultimo);
   var fecha = String((an && an.fecha_dato) || '');
   var origen = 'automatico';
   var manVal = num_(cfg.precio_manual_valor);
@@ -926,7 +966,8 @@ function api_inicio() {
     reporte: rentabilidad_(),
     agenda: agenda_().slice(0, 12),
     plantillas: leer_(HOJAS.PLANTILLAS),
-    comprobante: comprobanteSugerido_()
+    comprobante: comprobanteSugerido_(),
+    minutos_actualizar: minutosActualizar_(cfg)
   };
 }
 

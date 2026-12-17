@@ -1,6 +1,6 @@
 <script>
 /* ===================== ESTADO Y UTILIDADES ===================== */
-var E = { inicio:null, fichas:[], ops:null, plantillas:[], config:{}, comprobante:null, serie:[], mercado:null,
+var E = { inicio:null, fichas:[], ops:null, plantillas:[], config:{}, comprobante:null, urlSheet:'', ultimoRefresco:0, cadaMs:1800000, serie:[], mercado:null,
           precios:null, rango:30, filtro:'todos', tabOps:'compras', reporte:null,
           clima:null, tendal:null, preciosAuto:null };
 
@@ -62,7 +62,7 @@ function irA(id){
   if(id==='v-agenda') cargarRecordatorios();
   if(id==='v-mas' && !E.reporte) cargarReporte();
   if(id==='v-mercado') dibujarMercado();
-  if(id==='v-config') pintarConfig();
+  if(id==='v-config'){ CFG_SECCION=null; pintarConfig(); }
 }
 /* Un toque, un guardado.
 
@@ -113,7 +113,13 @@ function arrancar(){
     toast('No pude conectar con la base de datos. '+(e && e.message ? e.message : ''), true);
     $('splash').classList.add('fuera');
   });
-  sv('api_urlBase').then(function(r){ if(r.url) $('link-sheet').href=r.url; }).catch(function(){});
+  /* El enlace a la hoja vive dentro de una sección que puede no estar dibujada
+     todavía, así que se guarda y se aplica cuando esa sección se abre. */
+  sv('api_urlBase').then(function(r){
+    if(!r.url) return;
+    E.urlSheet = r.url;
+    var ls = $('link-sheet'); if(ls) ls.href = r.url;
+  }).catch(function(){});
   cargarClima();
 }
 
@@ -123,6 +129,8 @@ function aplicarInicio(r, esCache){
     E.preciosAuto = { ice_usd_t:r.precios.ice_usd_t, fecha_bolsa:r.precios.fecha_bolsa };
   }
   E.plantillas=r.plantillas||[];
+  if(!esCache){ E.ultimoRefresco = Date.now(); }
+  programarActualizacion();
   if(r.comprobante){ E.comprobante=r.comprobante; window._compAnterior=n2(r.comprobante.ultimo); }
   $('top-fecha').textContent = fechaLarga(r.fecha) + (esCache?' · guardado':'');
   pintarPrecioDia(r);
@@ -135,6 +143,24 @@ function aplicarInicio(r, esCache){
 }
 
 /* ===================== INICIO ===================== */
+/* Vuelve a buscar el precio cada tantos minutos, pero solo con la app a la
+   vista: refrescar con la pantalla apagada gasta cuota de Google y no le sirve
+   a nadie. Al volver a abrirla, si ya pasó el rato, se actualiza enseguida. */
+var RELOJ_PRECIO = null;
+function programarActualizacion(){
+  if(RELOJ_PRECIO) clearInterval(RELOJ_PRECIO);
+  var min = n2((E.inicio||{}).minutos_actualizar) || 30;
+  if(min < 15) min = 15;
+  E.cadaMs = min * 60000;
+  RELOJ_PRECIO = setInterval(function(){
+    if(!document.hidden) refrescar(true);
+  }, E.cadaMs);
+}
+
+function tocaActualizar(){
+  return !E.ultimoRefresco || (Date.now() - E.ultimoRefresco) >= (E.cadaMs || 1800000);
+}
+
 function pintarPrecioDia(r){
   var p=r.precios, m=r.mercado;
   var ba=p.baba||{}, se=p.seco||{};
@@ -165,10 +191,21 @@ function pintarPrecioDia(r){
   $('senal-texto').textContent = m.senal;
   $('senal-motivo').textContent = m.motivo;
 
-  $('ice-precio').textContent = d$(m.ultimo, 0);
+  /* Arriba el número con el que Sebastián compra: la apertura, que queda fija
+     desde que abre la bolsa. Debajo, chiquito, el último negociado, que se
+     mueve todo el día pero no cambia lo que él paga. Si se pusiera el último
+     arriba, dos agricultores que llegan el mismo día verían precios distintos. */
+  var ap = n2(m.apertura) || n2(m.ultimo);
+  $('ice-precio').textContent = d$(ap, 0);
+  var et=$('ice-etiqueta'); if(et) et.textContent = 'Bolsa al abrir';
   var v=$('ice-var');
-  v.textContent = (m.var_pct>=0?'+':'')+num(m.var_pct,2)+'% · '+m.tendencia;
+  var mov = n2(m.desde_apertura_pct);
+  v.innerHTML = (m.var_pct>=0?'+':'')+num(m.var_pct,2)+'% contra ayer';
   v.className = 'delta '+(m.var_pct>0.05?'sube':(m.var_pct<-0.05?'baja':'neutro'));
+  var ah=$('ice-ahora');
+  if(ah) ah.innerHTML = 'ahora '+d$(m.ultimo,0)+
+    ' <span class="'+(mov>0.05?'sube':(mov<-0.05?'baja':'neutro'))+'">'+
+    (mov>=0?'+':'')+num(mov,2)+'%</span>';
 }
 
 /* ---------- de que dia es el precio de bolsa, y como corregirlo a mano ---------- */
@@ -691,9 +728,15 @@ function dibujarGrafico(){
 }
 
 function pintarTecnico(m){
+  /* Aquí sí manda el último negociado: este módulo es para mirar el mercado,
+     no para fijar un precio. La apertura va al lado, porque es la que Sebastián
+     usó hoy para comprar y conviene ver cuánto se movió desde entonces. */
+  var mov = n2(m.desde_apertura_pct);
   $('kpis-tecnico').innerHTML =
-    kpi('Cierre', d$(m.ultimo,0), 'oro') +
-    kpi('Variación', (m.var_pct>=0?'+':'')+num(m.var_pct,2)+'%', m.var_pct>=0?'sube':'baja') +
+    kpi('Bolsa ahora', d$(m.ultimo,0), 'oro') +
+    kpi('Abrió en', d$(m.apertura||m.ultimo,0)) +
+    kpi('Desde que abrió', (mov>=0?'+':'')+num(mov,2)+'%', mov>=0?'sube':'baja') +
+    kpi('Contra ayer', (m.var_pct>=0?'+':'')+num(m.var_pct,2)+'%', m.var_pct>=0?'sube':'baja') +
     kpi('Tendencia', m.tendencia) +
     kpi('RSI 14', m.rsi==null?'—':m.rsi, m.rsi>70?'baja':(m.rsi<30?'sube':'')) +
     kpi('Media 20 días', m.sma20?d$(m.sma20,0):'—') +
