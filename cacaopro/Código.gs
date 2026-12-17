@@ -23,7 +23,7 @@ var HOJAS = {
 var COLUMNAS = {
   Config:        ['clave','valor','descripcion'],
   Contactos:     ['id','rol','nombre','telefono','sector','tipo_cacao','hectareas','notas','fecha_registro','dias_recontacto','estado'],
-  Compras:       ['id','fecha','contacto_id','contacto_nombre','tipo','quintales','humedad','precio_qq','total','pagado','saldo','qq_seco_equiv','calidad','notas','baldes','precio_balde','unidades','unidad','precio_unidad','quintales_brutos','libras_descontadas'],
+  Compras:       ['id','fecha','contacto_id','contacto_nombre','tipo','quintales','humedad','precio_qq','total','pagado','saldo','qq_seco_equiv','calidad','notas','baldes','precio_balde','unidades','unidad','precio_unidad','quintales_brutos','libras_descontadas','comprobante'],
   Ventas:        ['id','fecha','contacto_id','contacto_nombre','quintales','precio_qq','total','costo_qq','margen_total','margen_pct','notas'],
   Recordatorios: ['id','contacto_id','contacto_nombre','telefono','tipo','fecha_objetivo','mensaje','estado','creado','completado'],
   Plantillas:    ['id','nombre','categoria','texto'],
@@ -77,7 +77,7 @@ var PLANTILLAS_DEFAULT = [
 /* Sello de la forma de la base de datos. Se cambia cuando una actualizacion
    necesita columnas, ajustes o plantillas nuevas: la app se pone al dia sola la
    primera vez que alguien la abre, sin tener que ejecutar instalar() a mano. */
-var VERSION_DATOS = '2026-12-14-dos-precios';
+var VERSION_DATOS = '2026-12-17-comprobante';
 
 function doGet() {
   try { migrar_(); } catch (e) { log_('migracion', 'no se pudo poner al dia: ' + e); }
@@ -925,7 +925,8 @@ function api_inicio() {
     inventario: inventario_(),
     reporte: rentabilidad_(),
     agenda: agenda_().slice(0, 12),
-    plantillas: leer_(HOJAS.PLANTILLAS)
+    plantillas: leer_(HOJAS.PLANTILLAS),
+    comprobante: comprobanteSugerido_()
   };
 }
 
@@ -968,6 +969,21 @@ function api_guardarCompra(datos) {
     var total = num_(datos.total) || r2_(unidades * precioUnidad);
     var precio = num_(datos.precio_qq) || (qq ? r2_(total / qq) : 0);
     var pagado = datos.pagado === '' || datos.pagado === undefined ? total : num_(datos.pagado);
+
+    /* El número viene del talonario de imprenta, no de la app: el papel ya trae
+       su numeración y la app lo sigue. Lo único que no se deja pasar es repetir
+       uno ya usado, porque dos entregas con la misma factura es justo el error
+       que después no se puede deshacer. Saltarse números sí se deja: una
+       factura anulada es un salto legítimo, y solo se avisa. */
+    var comprobante = normalizarComprobante_(datos.comprobante);
+    if (comprobante) {
+      var duena = compraDelComprobante_(comprobante);
+      if (duena) {
+        throw new Error('La factura ' + comprobante + ' ya está usada en la compra a ' +
+          (duena.contacto_nombre || 'otro agricultor') + ' del ' + duena.fecha +
+          '. Revisa el número en el talonario.');
+      }
+    }
   
     var fila = {
       id: siguienteId_(HOJAS.COMPRAS),
@@ -993,7 +1009,8 @@ function api_guardarCompra(datos) {
       precio_unidad: r2_(precioUnidad),
       quintales_brutos: r2_(qqBrutos),
       libras_descontadas: num_(datos.libras_descontadas) ||
-                          librasPorHumedad_(qqBrutos, tipo === 'seco' ? humedad : 0)
+                          librasPorHumedad_(qqBrutos, tipo === 'seco' ? humedad : 0),
+      comprobante: comprobante
     };
     agregar_(HOJAS.COMPRAS, fila);
   
@@ -1010,7 +1027,8 @@ function api_guardarCompra(datos) {
         estado: 'pendiente', creado: hoyISO_(), completado: ''
       });
     }
-    return { ok: true, compra: fila, inventario: inventario_(), reporte: rentabilidad_() };
+    return { ok: true, compra: fila, inventario: inventario_(), reporte: rentabilidad_(),
+             comprobante: comprobanteSugerido_() };
     });
 }
 
@@ -1316,6 +1334,55 @@ function api_clima() {
    ecuatoriana, en invierno, esa probabilidad marca 100 todos los días durante
    meses: no distingue una llovizna de un aguacero y acostumbra a no hacerle caso.
    Los milímetros sí distinguen, y el paso de 15 minutos dice a qué hora. */
+/* ---------- el talonario de imprenta ----------
+   Las facturas vienen numeradas de la imprenta, así que el papel manda y la
+   app lo sigue. Sebastián escribe el número una sola vez, el de la factura que
+   está a punto de entregar, y de ahí en adelante la app propone el siguiente.
+
+   Se acepta que escriba solo los dígitos del talonario («413») o el número
+   completo («001-001-000000413»): adentro siempre se guarda completo, para que
+   el día que cambie de establecimiento no se mezclen dos numeraciones. */
+function normalizarComprobante_(v) {
+  var t = String(v == null ? '' : v).trim();
+  if (!t) return '';
+  var cfg = config_();
+  var serie = String(cfg.serie_comprobante || '001-001').trim();
+  var partes = t.split('-');
+  var cola = partes[partes.length - 1].replace(/[^0-9]/g, '');
+  if (!cola) return '';
+  if (partes.length >= 3) serie = partes.slice(0, partes.length - 1).join('-');
+  return serie + '-' + ('000000000' + cola).slice(-9);
+}
+
+function compraDelComprobante_(numero) {
+  if (!numero) return null;
+  var hallada = null;
+  leer_(HOJAS.COMPRAS).forEach(function (c) {
+    if (String(c.comprobante || '').trim() === numero) hallada = c;
+  });
+  return hallada;
+}
+
+/* El siguiente según la app: el más alto que ya se usó en esta serie, más uno.
+   Si todavía no hay ninguno, devuelve vacío y la app le pide que lo escriba
+   mirando el talonario. Se cuenta solo la serie actual porque un talonario
+   nuevo de otro establecimiento empieza su propia numeración. */
+function comprobanteSugerido_() {
+  var cfg = config_();
+  var serie = String(cfg.serie_comprobante || '001-001').trim();
+  var tope = 0;
+  leer_(HOJAS.COMPRAS).forEach(function (c) {
+    var t = String(c.comprobante || '').trim();
+    if (!t) return;
+    var i = t.lastIndexOf('-');
+    if (i < 0 || t.slice(0, i) !== serie) return;
+    var n = parseInt(t.slice(i + 1), 10);
+    if (!isNaN(n) && n > tope) tope = n;
+  });
+  return tope ? { serie: serie, siguiente: serie + '-' + ('000000000' + (tope + 1)).slice(-9), ultimo: tope }
+              : { serie: serie, siguiente: '', ultimo: 0 };
+}
+
 /* La versión va en la clave: al cambiar la forma de la respuesta, el
    guardado de la versión anterior deja de encontrarse solo, en vez de
    servirse media hora más a una app que ya espera otros campos. */

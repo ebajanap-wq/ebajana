@@ -162,6 +162,7 @@ function abrirCompra(contactoId){
     '<label>Pagado ahora<input id="k-pagado" type="number" step="1" inputmode="decimal" placeholder="todo"></label>'+
     '<label>Calidad<select id="k-calidad"><option>Buena</option><option>Regular</option><option>Excelente</option></select></label>'+
     '<label>Recontactar en (días)<input id="k-dias" type="number" value="'+esc(E.config.dias_recontacto_default||15)+'"></label>'+
+    campoComprobante()+
     '<label class="ancho">Notas<textarea id="k-notas" placeholder="Observaciones del lote"></textarea></label>'+
     '</div>'+
     '<div class="sim-resultado" id="k-out">—</div>'+
@@ -232,12 +233,15 @@ function guardarCompra(){
     humedad: d.hum, libras_descontadas: r2(d.qqBrutos*d.hum),
     precio_qq: d.qqNetos ? r2(d.total/d.qqNetos) : 0, total: r2(d.total),
     pagado: $('k-pagado').value, calidad: $('k-calidad').value,
-    dias_recontacto: $('k-dias').value, notas: $('k-notas').value
+    dias_recontacto: $('k-dias').value, notas: $('k-notas').value,
+    comprobante: $('k-comp') ? $('k-comp').value : ''
   };
   toast('Guardando compra…');
   return unSoloToque(botonDe(), function(){
     return sv('api_guardarCompra', datos).then(function(r){
-      cerrarHoja(); toast('Compra registrada por '+d$(r.compra.total));
+      cerrarHoja();
+      avisarSaltoComprobante(datos.comprobante, r.comprobante);
+      toast('Compra registrada por '+d$(r.compra.total));
       E.ops=null; cargarCRM(); cargarOperaciones();
       if(E.inicio){
         E.inicio.inventario=r.inventario; E.inicio.reporte=r.reporte;
@@ -861,6 +865,39 @@ document.addEventListener('visibilitychange', function(){
   if(!document.hidden && temaElegido()==='auto') aplicarPantalla();
 });
 
+/* ---------- el número del talonario ----------
+   Las facturas vienen numeradas de imprenta: el papel manda y la app lo sigue.
+   La primera vez el campo sale vacío y hay que mirar el talonario; de ahí en
+   adelante sale propuesto el siguiente y casi nunca hay que tocarlo.
+
+   No se avisa en cada compra que revise si coinciden. Un aviso que sale
+   siempre se deja de leer a la semana, y entonces no sirve para el día que de
+   verdad hay algo raro. Se avisa solo cuando los números no cuadran: si
+   repite uno, el servidor no deja guardar; si salta, se dice cuántos quedaron
+   sin usar, que es lo que pasa al anular una factura. */
+function campoComprobante(){
+  var g = E.comprobante || {};
+  var sug = String(g.siguiente || '');
+  return '<label class="ancho">Número de la factura que le vas a entregar'+
+    '<input id="k-comp" type="text" inputmode="numeric" autocomplete="off" '+
+      'value="'+esc(sug)+'" placeholder="Míralo en el talonario">'+
+    '<span class="nota-campo">'+(sug
+      ? 'Es el siguiente según la app. Si el talonario va en otro, cámbialo aquí.'
+      : 'Escribe el número de la factura que estás a punto de llenar. Desde la próxima, la app sigue la cuenta sola.')+
+    '</span></label>';
+}
+
+function avisarSaltoComprobante(escrito, g){
+  if(!escrito || !g || !g.ultimo) return;
+  var antes = n2(window._compAnterior), ahora = n2(g.ultimo);
+  window._compAnterior = ahora;
+  var hueco = ahora - antes - 1;
+  if(antes && hueco > 0){
+    toast('Quedaron ' + hueco + (hueco===1?' factura sin usar':' facturas sin usar')+
+          ' antes de esta. Si las anulaste, está bien.', true);
+  }
+}
+
 /* ===================== COMPROBANTE DE COMPRA =====================
    Lo único de la aplicación que el agricultor toca con las manos. Por eso
    lleva la marca completa y no un recuadro cualquiera: la promesa del manual
@@ -991,9 +1028,13 @@ function dibujarComprobante(c, logo){
   trazar(x, 'COMPROBANTE DE COMPRA', A/2, yTitulo,
     { tam: 34, peso: 700, track: 160, color: MARCA.cacao, align: 'center' });
 
+  /* Si la compra guardó el número del talonario, ese es el que vale: es el que
+     el agricultor tiene en el papel. Las compras viejas, de antes de que se
+     pidiera, siguen mostrando su número interno. */
   var serie = String(E.config.serie_comprobante || '001-001');
-  var numero = serie + '-' + ('000000000' + String(c.id)).slice(-9);
-  trazar(x, numero + '   \u00b7   ' + fechaLarga(c.fecha), A/2, yNumero,
+  var numero = String(c.comprobante || '').trim() ||
+               (serie + '-' + ('000000000' + String(c.id)).slice(-9) + '  (interno)');
+  trazar(x, numero + '   \u00b7   ' + fechaComprobante(c.fecha), A/2, yNumero,
     { tam: 22, peso: 500, color: '#8A7765', align: 'center' });
 
   trazar(x, 'AGRICULTOR', M, yEtiqueta, { tam: 18, peso: 600, track: 160, color: '#8A7765' });
@@ -1044,7 +1085,10 @@ function placa(x, px, py, an, al, r, color){
   x.fillStyle = color; x.fill();
 }
 
-function fechaLarga(iso){
+/* La del encabezado dice «miércoles, 16 de diciembre»; el comprobante lleva
+   el año completo y sin día de la semana, como cualquier documento. Son dos
+   formatos distintos y por eso son dos funciones. */
+function fechaComprobante(iso){
   var p = String(iso || '').split('-');
   if(p.length < 3) return String(iso || '');
   var m = ['enero','febrero','marzo','abril','mayo','junio','julio',

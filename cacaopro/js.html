@@ -1,6 +1,6 @@
 <script>
 /* ===================== ESTADO Y UTILIDADES ===================== */
-var E = { inicio:null, fichas:[], ops:null, plantillas:[], config:{}, serie:[], mercado:null,
+var E = { inicio:null, fichas:[], ops:null, plantillas:[], config:{}, comprobante:null, serie:[], mercado:null,
           precios:null, rango:30, filtro:'todos', tabOps:'compras', reporte:null,
           clima:null, tendal:null, preciosAuto:null };
 
@@ -123,6 +123,7 @@ function aplicarInicio(r, esCache){
     E.preciosAuto = { ice_usd_t:r.precios.ice_usd_t, fecha_bolsa:r.precios.fecha_bolsa };
   }
   E.plantillas=r.plantillas||[];
+  if(r.comprobante){ E.comprobante=r.comprobante; window._compAnterior=n2(r.comprobante.ultimo); }
   $('top-fecha').textContent = fechaLarga(r.fecha) + (esCache?' · guardado':'');
   pintarPrecioDia(r);
   pintarInventarioMini(r.inventario);
